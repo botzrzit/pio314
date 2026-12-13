@@ -27,3 +27,13 @@ GitHub Pages guest play do not require a payment.
 
 No cloud-save or payment configuration is needed to run the guest build. Keep
 production credentials in the hosting service rather than in this repository.
+
+## Cowboy Crew
+
+- From the home screen, open **Cowboy Crew**. Hidden stage stars unlock Flint,
+  Mara and Sage for 6, 12 and 20 stars. Changing between unlocked outfits is free.
+- Outfits are cosmetic: they retain the same hitbox, movement and damage.
+  Outfit choices and redemptions are stored in this browser, separately from Pi payments
+  and the existing cloud progression. They don't transfer to a different browser or device.
+- Winter's sunken halls have an original crystal-cavern backdrop. Attack and
+  defeat sounds are generated in the browser for eight enemy families.

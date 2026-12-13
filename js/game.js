@@ -42,10 +42,10 @@ async function _gameApi(body) {
 const AMB = (() => {
   const FILES = { nature:'amb_nature.ogg', graveyard:'amb_graveyard.ogg', winter:'amb_winter.ogg', desert:'amb_desert.ogg' };
   const VOL = 0.3;
-  let el = null;
-  function stop() { if (el) { try { el.pause(); } catch (e) {} el = null; } }
+  let el = null, currentTheme=null;
+  function stop() { currentTheme=null; if (el) { try { el.pause(); } catch (e) {} el = null; } }
   function start(theme) {
-    stop();
+    stop(); currentTheme=theme;
     const f = FILES[theme]; if (!f) return;
     try { if (SFX.isMuted()) return; } catch (e) {}
     const a = new Audio('assets/sounds/' + f);
@@ -55,7 +55,7 @@ const AMB = (() => {
     const pr = a.play(); if (pr && pr.catch) pr.catch(() => {});
   }
   function pause()  { if (el) try { el.pause(); } catch (e) {} }
-  function resume() { if (el) { try { if (SFX.isMuted()) return; } catch (e) {} const pr = el.play(); if (pr && pr.catch) pr.catch(() => {}); } }
+  function resume() { if (SFX.isMuted()) return; if (!el) { if(currentTheme) start(currentTheme); return; } const pr=el.play(); if(pr?.catch) pr.catch(()=>{}); }
   return { start, stop, pause, resume };
 })();
 
@@ -79,29 +79,17 @@ const SFX = (() => {
     hurt:      'spike.ogg',
     land:      'afterfall.ogg',
     fall:      'fall.ogg',
-    enemy_die: 'wimpact.ogg',
     step:      'step.ogg',
     purchase:  'purchase.ogg',
     timeover:  'timeover.ogg',
     arrival:   'arrival.ogg',
     click:     'click.ogg',
-    spikebee:  'spikebee.ogg',
-    spikebee1: 'spikebee1.ogg',
-    spikebee2: 'spikebee2.ogg',
-    spikebee3: 'spikebee3.ogg',
-    spikebee4: 'spikebee4.ogg',
-    bat1:      'bat1.ogg',
-    bat2:      'bat2.ogg',
-    bat3:      'bat3.ogg',
-    tuca:      'tuca.ogg',
-    tuca1:     'tuca1.ogg',
-    tuca2:     'tuca2.ogg',
-    tuca3:     'tuca3.ogg',
   };
 
   let _ac = null;
   const acBuffers = {};
   let muted = false;
+  try { muted=localStorage.getItem('spio_mute')==='1'; } catch(e) {}
 
   function getAC() {
     if (!_ac) _ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -179,6 +167,7 @@ const SFX = (() => {
       p.arr.forEach(a => { try { a.pause(); a.currentTime = 0; } catch(e){} })
     );
     if (_ac) {
+      if (typeof EnemyAudio!=='undefined') EnemyAudio.stopAll(_ac);
       try { _ac.suspend(); } catch(e){}
     }
   }
@@ -210,13 +199,17 @@ const SFX = (() => {
 
   return {
     synth,
+    enemy(type,phase,volume,pan) {
+      if (muted || typeof EnemyAudio==='undefined') return false;
+      try { return EnemyAudio.play(getAC(),type,phase,volume,pan); } catch(e) { return false; }
+    },
     play(name, vol) {
       if (muted || !MAP[name]) return;
       if (name === 'coin') vol = (vol !== undefined ? vol : 0.7) * COIN_VOL_MULT;   // صوت العملة مخفَّض (COIN_VOL_MULT)
       if (!playAC(name, vol)) playPool(name, vol);
     },
     stopAll,
-    mute(v)   { muted = v; },
+    mute(v)   { muted = v; if(v && _ac && typeof EnemyAudio!=='undefined') EnemyAudio.stopAll(_ac); },
     isMuted() { return muted; },
     urls() { return Object.values(MAP).map(f => BASE + f); },
     // تحميل كل الأصوات قبل بدء اللعبة (مع مهلة لكل ملف)
@@ -876,6 +869,7 @@ async function piAuth(opts) {
 
 // ── زر Open: دخول مباشر للّعبة دون تسجيل (التسجيل من الزر الجانبي في الشاشة الرئيسية) ──
 function enterGame() {
+  Crew.load(Crew.state().selected);
   _updatePiUI();
   showScreen('splash');
   setSplashBG();
@@ -1019,7 +1013,7 @@ document.addEventListener('keydown', (e) => {
 
 // ── SCREEN MANAGEMENT ──
 function showScreen(id) {
-  const mains = ['loadingScreen','piLogin','splash','worldSelect','levelSelect','gameScreen'];
+  const mains = ['loadingScreen','piLogin','splash','worldSelect','levelSelect','gameScreen','crewScreen'];
   const subs  = ['winScreen','loseScreen','shopScreen'];
 
   // إيقاف الأصوات عند الخروج من المرحلة
@@ -1684,7 +1678,10 @@ function spawnPlayer(ld, cx, cy) {
   // نضع الشخصية مباشرة فوق الأرض (gndRow - 1) لتتصل بالأرض فوراً
   const startX = (cx !== undefined) ? cx : ld.startCol * TS;
   const startY = (cy !== undefined) ? cy : (ld.gndRow - 1) * TS - 100; // h=100 → يجلس مباشرة فوق الأرض
+  const outfit=Crew.state().selected;
+  Crew.load(outfit);
   player = {
+    outfit,
     x: startX,
     y: startY,
     vx:0, vy:0,
@@ -2066,14 +2063,14 @@ function enemyStompTime(p, e) {
 
 function checkEnemyContacts() {
   if (player.dead) return;
-  let stomp = null, first = Infinity, sideHit = false;
+  let stomp = null, first = Infinity, sideHit = null;
   for (const e of enemies) {
     if (e.dead) continue;
     const t = enemyStompTime(player, e);
     if (t !== null && t < first) { stomp = e; first = t; }
-    else if (!player.inv && overlaps(player, e, 8)) sideHit = true;
+    else if (!sideHit && !player.inv && overlaps(player, e, 8)) sideHit = e;
   }
-  if (!stomp) { if (sideHit) hurtPlayer(); return; }
+  if (!stomp) { if (sideHit) { playEnemyCue(sideHit,'attack'); hurtPlayer(); } return; }
   const e = stomp;
   e.dead = true;
   player.y = Math.min(player.y,e.y - player.h + 3);
@@ -2084,9 +2081,8 @@ function checkEnemyContacts() {
   lvScore += pts;
   addPopup(e.x + e.w / 2, e.y, '+' + pts + (player._combo > 1 ? '  x' + player._combo : ''), player._combo > 1 ? '#FF9800' : '#FFFFFF');
   if (player._combo >= 2) SFX.synth('combo', player._combo);
-  SFX.play('stomp');
-  SFX.play('enemy_die', 0.6);
-  playEnemyDeathSound(e.type);
+  SFX.play('stomp',0.38);
+  playEnemyCue(e,'defeat');
   player.vy = JSPD * 0.6;
   spawnBreakParticles(e.x + e.w/2, e.y + e.h/2, LEVELS[GS.curLevel].theme);
   updHUD();
@@ -2220,6 +2216,7 @@ function tickFieldFoe(e, dt) {
   if (e.phase !== 'patrol' && e.phaseT <= 0) {
     if (e.phase === 'wind') {
       e.phase = 'act';
+      playEnemyCue(e,'attack');
       e.phaseT = e.type === 'mossRam' ? 28 : e.type === 'duneShell' ? 38 : 33;
       if (e.type === 'frostHare') { e.vy = -4.65; e.onGnd = false; }
     } else if (e.phase === 'act') {
@@ -2426,26 +2423,6 @@ function updEnemies(dt) {
     e.ft += dt;
     if (e.ft >= 8) { e.ft = 0; e.frame = (e.frame + 1) % getEnemyFrameCount(e.type); }
 
-    // أصوات الأعداء أثناء الحركة
-    if (!e.soundT) e.soundT = 60 + Math.random() * 120;
-    e.soundT -= dt;
-    if (e.soundT <= 0 && !e.dead) {
-      e.soundT = 80 + Math.random() * 100;
-      const screenX = e.x - camera.x;
-      if (screenX > -100 && screenX < canvas.width + 100) {
-        if (e.type.startsWith('spikebee')) {
-          const v = ['spikebee','spikebee1','spikebee2','spikebee3','spikebee4'];
-          SFX.play(v[Math.floor(Math.random()*v.length)], 0.4);
-        } else if (e.type.startsWith('bat')) {
-          const v = ['bat1','bat2','bat3'];
-          SFX.play(v[Math.floor(Math.random()*v.length)], 0.4);
-        } else if (e.type.startsWith('tuca')) {
-          const v = ['tuca','tuca1','tuca2','tuca3'];
-          SFX.play(v[Math.floor(Math.random()*v.length)], 0.4);
-        }
-      }
-    }
-
     // Movement
     e.x += e.vx * dt;
 
@@ -2496,17 +2473,20 @@ function updEnemies(dt) {
   }
 }
 
-function playEnemyDeathSound(type) {
-  if (type.startsWith('spikebee')) {
-    const v = ['spikebee','spikebee1','spikebee2','spikebee3','spikebee4'];
-    SFX.play(v[Math.floor(Math.random()*v.length)], 0.7);
-  } else if (type.startsWith('bat')) {
-    const v = ['bat1','bat2','bat3'];
-    SFX.play(v[Math.floor(Math.random()*v.length)], 0.7);
-  } else if (type.startsWith('tuca')) {
-    const v = ['tuca','tuca1','tuca2','tuca3'];
-    SFX.play(v[Math.floor(Math.random()*v.length)], 0.7);
-  }
+// Combat cues are positional, short and rate-limited per foe. A field foe
+// already heard at the start of its charge will not repeat on contact.
+function playEnemyCue(e,phase) {
+  if(!player || !e) return false;
+  const dx=e.x+e.w*.5-(player.x+player.w*.5);
+  const dy=e.y+e.h*.5-(player.y+player.h*.5);
+  const d=Math.hypot(dx,dy*.8),range=phase==='attack'?390:570;
+  if(d>range) return false;
+  const t=performance.now();
+  if(phase==='attack' && t-(e._attackSfxAt??-Infinity)<430) return false;
+  const v=Math.max(.20,1-(d/range)*.84)*(phase==='attack'?.78:.94);
+  const sounded=SFX.enemy(e.type,phase,v,dx/340);
+  if(sounded && phase==='attack') e._attackSfxAt=t;
+  return sounded;
 }
 
 function getEnemyFrameCount(type) {
@@ -2582,8 +2562,8 @@ function updBullets(dt) {
       bullets.splice(i,1);
       if(block) { breakBlock(impact); continue; }
       impact.dead=true; lvScore+=100;
-      SFX.play('hit');
-      playEnemyDeathSound(impact.type);
+      SFX.play('hit',0.31);
+      playEnemyCue(impact,'defeat');
       spawnBreakParticles(impact.x+impact.w/2,impact.y+impact.h/2,LEVELS[GS.curLevel].theme);
       updHUD();
       continue;
@@ -2617,7 +2597,12 @@ function updCamera() {
   camera.x = Math.max(0, Math.min(player.x - W * 0.35, mapW - W));
   // بدون تمرير عمودي، إلا عند الاقتراب من القصر: ننزل الكاميرا ليظهر كاملاً
   let ty = 0;
-  if (castle && player.x > (ld.goal.c - 16) * TS) ty = Math.min(0, ld.gndRow * TS - (H - 34));
+  if (H < ld.gndRow * TS + 48) {
+    const floor = Math.min((ld.gndRow + 2) * TS, Math.max(ld.gndRow * TS, player.y + player.h));
+    ty = Math.min(Math.max(0, floor + 48 - H), Math.max(0, player.y - 32));
+  } else if (castle && player.x > (ld.goal.c - 16) * TS) {
+    ty = Math.min(0, ld.gndRow * TS - (H - 34));
+  }
   camera.y += (ty - camera.y) * 0.06;
   if (Math.abs(ty - camera.y) < 0.5) camera.y = ty;
 }
@@ -2651,7 +2636,8 @@ function render() {
 }
 
 function drawBackground() {
-  const theme = LEVELS[GS.curLevel]?.theme || 'nature';
+  const stage = LEVELS[GS.curLevel];
+  const theme = stage?.theme || 'nature';
   const bgImg = UI_IMGS['bg_' + theme];
   const W = parseInt(canvas.style.width)  || canvas.width;
   const H = parseInt(canvas.style.height) || canvas.height;
@@ -2684,7 +2670,85 @@ function drawBackground() {
     }
   }
 
+  // Dark ice chambers are visual backdrops only. The original traversable
+  // ledges, collision, rewards, stars and enemy placement remain unchanged.
+  if (theme==='winter') {
+    const alpha=iceHallBlend(stage,player?.x/TS);
+    if(alpha>0){
+      ctx.save();
+      ctx.globalAlpha*=alpha;
+      ctx.drawImage(getIceHallBackdrop(),0,0,W,H);
+      ctx.restore();
+    }
+  }
   // (pits drawn separately in drawPits() inside world-coords translate)
+}
+
+function iceHallBlend(stage,col) {
+  let max=0;
+  for(let i=0;i<(stage.scenes?.length||0);i++){
+    if(stage.recipe?.[i]!=='d') continue;
+    const {start,end}=stage.scenes[i];
+    const t=Math.max(0,Math.min(1,(col-start+1)/4,(end-col+1)/4));
+    max=Math.max(max,t*t*(3-2*t));
+  }
+  return max;
+}
+let _iceHallBackdrop;
+function getIceHallBackdrop(){
+  if(_iceHallBackdrop) return _iceHallBackdrop;
+  const art=document.createElement('canvas'), w=960,h=480;
+  art.width=w;art.height=h;
+  const c=art.getContext('2d');
+  let seed=521;const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const poly=(points,color)=>{
+    c.fillStyle=color;c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));
+    c.closePath();c.fill();
+  };
+  const sky=c.createLinearGradient(0,0,0,h);
+  sky.addColorStop(0,'#070e21');sky.addColorStop(.57,'#112d4a');sky.addColorStop(1,'#07172d');
+  c.fillStyle=sky;c.fillRect(0,0,w,h);
+  for(const [x,y,r] of [[90,305,185],[390,345,245],[715,320,240],[940,360,155]]){
+    const g=c.createRadialGradient(x,y,8,x,y,r);
+    g.addColorStop(0,'#36acd889');g.addColorStop(.45,'#215b8673');g.addColorStop(1,'#10203b00');
+    c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2);
+  }
+  for(let l=0;l<3;l++){
+    const colors=['#14324c','#10263d','#0a192d'];
+    const top=[[0,0],[w,0]];
+    for(let x=w;x>=-20;x-=14+rnd()*39)top.push([x,22+l*13+rnd()*(l===0?133:91)]);
+    poly(top,colors[l]);
+    const base=[[0,h],[w,h]];
+    for(let x=w;x>=-30;x-=16+rnd()*48) base.push([x,h-28-l*20-rnd()*85]);
+    poly(base,colors[l]);
+  }
+  for(let x=-18;x<w;x+=20+rnd()*53){
+    const y=12+rnd()*56,u=10+rnd()*26,v=41+rnd()*119;
+    poly([[x,y],[x+u*1.4,y-7],[x+u*.66,y+v],[x+u*.15,y+v*.4]],'#0a1c32');
+    poly([[x+u*.45,y+3],[x+u*1.4,y-7],[x+u*.66,y+v]],'#183751');
+    poly([[x+u*.9,y+15],[x+u*1.15,y+8],[x+u*.66,y+v*.9]],'#24516c');
+  }
+  const gemColors=['#0b436c','#12688d','#1a8eb7','#55cae0','#a5e8eb'];
+  for(const [gx,gy,scale] of [[85,388,1.1],[256,417,.65],[412,414,1.22],[650,400,.9],[811,422,1.28],[934,399,.75]]){
+    const lamp=c.createRadialGradient(gx,gy-20,2,gx,gy-20,62*scale);
+    lamp.addColorStop(0,'#4be5fc66');lamp.addColorStop(1,'#54ccf300');c.fillStyle=lamp;
+    c.fillRect(gx-70*scale,gy-90*scale,140*scale,140*scale);
+    for(let i=0;i<7;i++){
+      const x=gx+(i-3)*9*scale,y=gy+rnd()*12,s=scale*(6+rnd()*13),ht=s*(2.8+rnd()*2.5);
+      const tilt=(i-3)*5*scale,tip=[x+tilt,y-ht],sh=[x+tilt*.7+s*.5,y-ht*.75],mid=[x+tilt*.35,y-ht*.43];
+      poly([[x-s*.7,y],[x+tilt*.7-s*.4,y-ht*.77],tip,sh,[x+s*.64,y]],gemColors[0]);
+      poly([tip,sh,[x+s*.64,y],mid],gemColors[2]);
+      poly([tip,mid,[x-s*.18,y],[x+tilt*.7-s*.4,y-ht*.77]],gemColors[1]);
+      poly([tip,sh,[mid[0]+1,mid[1]-2]],gemColors[3]);
+      if(i%3===0)poly([[sh[0]-1,sh[1]-1],[sh[0]+1,sh[1]+3],[mid[0]+1,mid[1]-3]],gemColors[4]);
+    }
+  }
+  for(let i=0;i<112;i++){
+    const n=rnd(),x=rnd()*w,y=rnd()*h;
+    c.globalAlpha=.06+n*.18;c.fillStyle=n>.57?'#85daee':'#7b8395';c.fillRect(x,y,n>.8?2:1,1);
+  }
+  c.globalAlpha=1;
+  _iceHallBackdrop=art;return art;
 }
 
 // ── DRAW PITS ──
@@ -3377,6 +3441,15 @@ function _drawPlayerInner() {
                player.state === 'run' ? 'run' :
                player.state === 'jump' ? 'jump' : 'idle';
 
+  if (player.outfit && player.outfit!=='classic') {
+    ctx.save();
+    ctx.translate(player.x+(player.dir<0?player.w:0), player.y+PLAYER_SINK);
+    if(player.dir<0) ctx.scale(-1,1);
+    const drawn = Crew.draw(ctx,player.outfit,anim,player.frame,0,0,player.w,player.h);
+    ctx.restore();
+    if(drawn) return;
+  }
+
   const frames = SPR[anim] || [];
   const fi = Math.min(player.frame, Math.max(0, frames.length - 1));
   const img = frames[fi];
@@ -3992,8 +4065,22 @@ function backToLevels() {
 }
 
 // ── PAUSE ──
+function refreshGameSound(){
+  const b=document.getElementById('pauseSound');
+  if(!b) return;
+  b.textContent=i18n(SFX.isMuted()?'gameSoundOff':'gameSoundOn');
+  b.setAttribute('aria-pressed',String(SFX.isMuted()));
+}
+function toggleGameSound(){
+  const mute=!SFX.isMuted();
+  SFX.mute(mute);
+  if(mute) { AMB.pause(); SFX.stopAll(); }
+  try { localStorage.setItem('spio_mute',mute?'1':'0'); } catch(e) {}
+  refreshGameSound();
+}
 function pauseGame() {
   paused = true;
+  refreshGameSound();
   keys.left = false; keys.right = false;   // لا يستمر اللاعب بالجري أثناء/بعد الإيقاف
   AMB.pause();
   clearInterval(timerInt);
@@ -4008,6 +4095,60 @@ function resumeGame() {
   if (player && !player.dead) { player.inv = true; player.invT = 180; }
   startTimer(lvTimer);
 }
+
+// ── COSMETIC CREW ──
+let crewPickRequest=0,crewLoadingId='';
+function crewIsOpen(){return document.getElementById('crewScreen').classList.contains('active');}
+function openCrew(){
+  document.getElementById('crewStatus').textContent='';
+  crewPickRequest++;crewLoadingId='';
+  showScreen('crewScreen');
+  renderCrew();
+  document.querySelector('#crewScreen .crew-return').focus({preventScroll:true});
+}
+function closeCrew(){
+  crewPickRequest++;crewLoadingId='';
+  showScreen('splash');
+  document.querySelector('.crew-entry').focus({preventScroll:true});
+}
+function renderCrew(){
+  if(!crewIsOpen()) return;
+  const data=Crew.state(), balance=Crew.credits(GS.stars,data);
+  const ar=document.documentElement.lang==='ar';
+  const grid=document.getElementById('crewGrid'), focused=grid.contains(document.activeElement)?document.activeElement.dataset.crew:'';
+  document.getElementById('crewCredits').textContent=i18n('crewBalance',{n:balance.toLocaleString(document.documentElement.lang)});
+  const cards=Crew.catalog.map(hero=>{
+    const selected=data.selected===hero.id, owned=Crew.has(data,hero.id);
+    const card=document.createElement('article');card.className='crew-card';card.style.setProperty('--accent',hero.color);
+    card.dataset.selected=String(selected);
+    const portrait=document.createElement('img');portrait.className='crew-portrait';portrait.alt='';
+    portrait.src=Crew.portraitURL(hero.id);
+    portrait.draggable=false;
+    const title=document.createElement('h2');title.textContent=ar?hero.ar:hero.name;
+    const button=document.createElement('button');button.type='button';button.dataset.crew=hero.id;button.dir='auto';
+    button.disabled=selected || !!crewLoadingId || (!owned&&balance<hero.cost);
+    const cost=hero.cost.toLocaleString(document.documentElement.lang);
+    button.textContent=selected?i18n('crewSelected'):crewLoadingId===hero.id?i18n('crewLoading'):owned?i18n('crewEquip'):
+      i18n(balance<hero.cost?'crewNeeded':'crewUnlock',{n:cost});
+    button.setAttribute('aria-label',title.textContent+' · '+button.textContent);
+    button.onclick=async()=>{
+      const req=++crewPickRequest;crewLoadingId=hero.id;renderCrew();
+      const ready=await Crew.load(hero.id);
+      if (req!==crewPickRequest || !crewIsOpen()) return;
+      crewLoadingId='';
+      const result=ready?Crew.choose(hero.id,GS.stars,!owned):{status:'unavailable'};
+      document.getElementById('crewStatus').textContent=result.status==='ok'?i18n(owned?'crewEquipped':'crewUnlocked',{name:title.textContent}):i18n(ready?'crewFailed':'crewUnavailable');
+      renderCrew();
+    };
+    card.append(portrait,title,button);return card;
+  });
+  grid.replaceChildren(...cards);
+  if(focused) {
+    const b=Array.from(grid.querySelectorAll('button')).find(el=>el.dataset.crew===focused&&!el.disabled);
+    (b||document.querySelector('#crewScreen .crew-return')).focus({preventScroll:true});
+  }
+}
+window.addEventListener('storage',e=>{if(e.key==='spio_crew_v1'||e.key===SAVE_KEY)renderCrew();});
 
 // ── SHOP ──
 function openShop() {
@@ -4293,7 +4434,7 @@ function ldProgress(p, txt) {
 
 // ── PREVENT SCROLL / CONTEXT MENU ──
 document.addEventListener('touchmove', e => {
-  if (!e.target.closest('.levels-scroll-wrap, .boot-panel')) e.preventDefault();
+  if (!e.target.closest('.levels-scroll-wrap, .boot-panel, .entry-panel, .crew-shell, .pause-panel')) e.preventDefault();
 }, { passive: false });
 document.addEventListener('contextmenu', e => e.preventDefault());
 window.addEventListener('resize', () => { if (gameStatus === 'playing') setupRotation(); });

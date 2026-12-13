@@ -8,6 +8,20 @@
 var L = ['en','ar','fr','es','pt','tr','id','ru','de','it','vi','hi','bn','th','ja','ko','zh','fil','pl','fa'];
 var NAMES = ['English','العربية','Français','Español','Português','Türkçe','Indonesia','Русский','Deutsch','Italiano','Tiếng Việt','हिन्दी','বাংলা','ไทย','日本語','한국어','中文','Filipino','Polski','فارسی'];
 var R = {
+ gameSoundOn:["Sound on","الصوت مفعّل","Son activé","Sonido activado","Som ligado"],
+ gameSoundOff:["Sound off","الصوت مكتوم","Son coupé","Sonido silenciado","Som desligado"],
+ crewTitle:["Cowboy Crew","طاقم الكاوبوي","Les cowboys","Equipo vaquero","Equipe cowboy"],
+ crewExplain:["Unlock outfits with hidden stage stars. No Pi payment.","افتح الشخصيات بنجوم المراحل المخفية. لا يوجد دفع بباي.","Débloquez des tenues avec les étoiles cachées. Aucun paiement en Pi.","Desbloquea atuendos con estrellas ocultas. No se paga con Pi.","Libere trajes com estrelas ocultas. Sem pagamento em Pi."],
+ crewBalance:["★ {n} available","★ {n} متاحة","★ {n} disponibles","★ {n} disponibles","★ {n} disponíveis"],
+ crewSelected:["✓ Equipped","✓ مختارة","✓ Équipé","✓ En uso","✓ Em uso"],
+ crewEquip:["Equip","اختيار","Équiper","Usar","Usar"],
+ crewUnlock:["Unlock · {n} ★","فتح · {n} ★","Débloquer · {n} ★","Desbloquear · {n} ★","Liberar · {n} ★"],
+ crewNeeded:["Needs {n} ★","تحتاج {n} ★","Il faut {n} ★","Requiere {n} ★","Requer {n} ★"],
+ crewLoading:["Loading…","جارٍ التحميل…","Chargement…","Cargando…","Carregando…"],
+ crewUnavailable:["Unavailable","غير متاحة","Indisponible","No disponible","Indisponível"],
+ crewEquipped:["Playing as {name}.","الشخصية المختارة: {name}.","Personnage : {name}.","Personaje: {name}.","Personagem: {name}."],
+ crewUnlocked:["{name} unlocked and equipped.","تم فتح {name} واختيارها.","{name} est disponible et équipé.","{name} está desbloqueado y en uso.","{name} foi liberado e escolhido."],
+ crewFailed:["Couldn’t save the change. Try again.","تعذّر حفظ التغيير. حاول مجددًا.","Impossible d’enregistrer. Réessayez.","No se pudo guardar. Reintenta.","Não foi possível salvar. Tente novamente."],
  openGame:["▶ Open game","▶ افتح اللعبة","▶ Ouvrir le jeu","▶ Abrir el juego","▶ Abrir o jogo","▶ Oyunu aç","▶ Buka game","▶ Открыть игру","▶ Spiel öffnen","▶ Apri il gioco","▶ Mở trò chơi","▶ गेम खोलें","▶ গেম খুলুন","▶ เปิดเกม","▶ ゲームを開く","▶ 게임 열기","▶ 打开游戏","▶ Buksan ang laro","▶ Otwórz grę","▶ ورود به بازی"],
  entryLang:["Language","اللغة","Langue","Idioma","Idioma","Dil","Bahasa","Язык","Sprache","Lingua","Ngôn ngữ","भाषा","ভাষা","ภาษา","言語","언어","语言","Wika","Język","زبان"],
  shopS:["Shop","المتجر","Boutique","Tienda","Loja","Mağaza","Toko","Магазин","Shop","Negozio","Cửa hàng","दुकान","দোকান","ร้านค้า","ショップ","상점","商店","Tindahan","Sklep","فروشگاه"],
@@ -146,6 +160,7 @@ function setLang(c) {
   cur = c; idx = L.indexOf(c);
   try { localStorage.setItem(KEY, c); } catch (e) {}
   applyLang(); buildBar('loadingScreen'); buildBar('piLogin');
+  try { if (typeof renderCrew === 'function') renderCrew(); } catch (e) {}
   try { if (typeof buildWorldGrid === 'function') buildWorldGrid(); } catch (e) {}
 }
 function init() { applyLang(); buildBar('loadingScreen'); buildBar('piLogin'); }
