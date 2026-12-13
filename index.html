@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no,viewport-fit=cover">
 <title>Super Cowboy</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;}
@@ -408,11 +408,13 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000;font-family:'Ar
 #splash, #worldSelect, #levelSelect, #piLogin, #loadingScreen {
   transform: rotate(90deg);
   transform-origin: center center;
-  width: 100vh !important;
-  height: 100vw !important;
+  width: 100vh !important; width: 100dvh !important;
+  height: 100vw !important; height: 100dvw !important;
   position: fixed !important;
   top: calc((100vh - 100vw) / 2) !important;
   left: calc((100vw - 100vh) / 2) !important;
+  left: calc((100dvw - 100dvh) / 2) !important;
+  top: calc((100dvh - 100dvw) / 2) !important;
   overflow: hidden !important;
 }
 
@@ -570,7 +572,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000;font-family:'Ar
 /* Field guide: illustrated boot, world atlas and level cards */
 @media (orientation: landscape) {
   #splash, #worldSelect, #levelSelect, #piLogin, #loadingScreen {
-    transform:none; width:100vw!important; height:100vh!important; top:0!important; left:0!important;
+    transform:none; width:100vw!important; height:100vh!important; height:100dvh!important; top:0!important; left:0!important;
   }
 }
 body:has(#loadingScreen.active,#worldSelect.active,#levelSelect.active) #buildInfo{display:none}
@@ -737,15 +739,103 @@ body:has(#loadingScreen.active,#worldSelect.active,#levelSelect.active) #buildIn
 @container (max-width:500px){.world-art .world-lock{right:4px}.world-art .world-index{left:4px}}
 @media (prefers-reduced-motion:reduce){#loadingScreen .ld-bar{transition:none}}
 
-#btnPiLoginStart{min-height:40px;padding:8px 16px;font-size:14px;color:#24150d}
-#btnPiLoginStart:not([hidden]) + #btnOpenImg{height:42px!important}
-#piLogin:has(#btnPiLoginStart:not([hidden])) .pi-sym{display:none}
-#piLogin:has(#btnPiLoginStart:not([hidden])) .pi-sub{margin-bottom:9px}
-#piLogin:has(#btnPiLoginStart:not([hidden])) .langbar{margin-top:5px!important}
-#piLogin .pi-status:not(:empty) + div{display:none}
-.pi-status{display:none;margin:5px 0;max-width:min(300px,80vw);padding:6px 9px;background:#381e25;border:1px solid #d69176;border-radius:8px;font-size:11px;color:#fff1dd;text-align:center;line-height:1.35}
+/* Use the rotated screen's own dimensions, not the physical phone's aspect ratio. */
+#worldSelect .worlds-sky{
+  inset:clamp(48px,20cqh,80px) clamp(14px,4.5cqw,36px) clamp(12px,5cqh,34px)!important;
+  width:auto!important;height:auto!important;padding:0!important;display:grid!important;grid-template: minmax(0,1fr) / minmax(0,1fr);place-items:center;
+}
+
+#worldSelect .world-cards-container {
+  width:100%!important;max-width:850px;min-width:0;margin:0!important;
+  grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(5px,1.5cqw,16px)!important;
+}
+.world-card .world-art {
+  display:grid;place-items:center;height:auto;aspect-ratio:560/366;
+  max-height:clamp(34px,46cqh,175px);background-image:none!important;
+}
+.world-art img{display:block;width:100%;height:100%;min-height:0;object-fit:contain;position:absolute;inset:0}
+.world-card:disabled .world-art::after{background:linear-gradient(#14152812,#12141942)}
+@container (max-height:265px){
+  .world-details{padding:4px 5px;gap:3px}
+  #worldSelect .ws-heading{top:9px}
+  #worldSelect .back-btn{min-height:32px;top:8px!important}
+}
+@container (max-width:450px) {
+  .world-art .world-index,.world-art .world-lock{top:3px;font-size:8px;padding:3px}
+  .world-details{padding:4px 5px;gap:3px}
+}
+
+#piLogin{
+  container-type:size;isolation:isolate;
+  padding:clamp(10px,4dvw,22px);
+  background:#172820 url("assets/ui/sky_bg.png") center/cover no-repeat;
+}
+#piLogin::before{content:"";position:absolute;inset:0;background:linear-gradient(115deg,#14251bea,#17271ba0 45%,#0c1715dc);z-index:-1}
+.entry-panel{
+  width:min(680px,100%);max-height:100%;overflow:auto;overscroll-behavior:contain;
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);
+  align-items:center;gap:clamp(9px,3cqw,25px);padding:clamp(10px,4cqh,22px);
+  border:1px solid #d9ab6e9a;border-radius:16px;
+  background:linear-gradient(135deg,#2f291fef,#16221bef);
+  box-shadow:0 14px 40px #091011aa,inset 0 0 0 3px #f2bf7c13;
+}
+.entry-main,.entry-langs{display:grid;justify-items:center;align-content:center;gap:clamp(4px,2.2cqh,10px);min-width:0;text-align:center}
+.entry-main .pi-ttl{
+  margin:0;font:900 clamp(20px,9cqh,40px)/1.02 Georgia,serif;color:#ffe5b2;max-width:11ch;
+  text-shadow:0 2px #784a2a,0 5px 13px #0b120e;
+}
+.entry-main .pi-sub {margin:0;color:#e8d9bb;font-size:clamp(10px,4cqh,13px);line-height:1.3}
+.entry-actions{display:grid;gap:5px;width:min(190px,100%)}
+#btnPiLoginStart,#btnOpenImg{min-height:clamp(34px,16cqh,48px);padding:5px 8px;font-size:clamp(12px,5cqh,16px);letter-spacing:0;border-radius:9px;border:1px solid #e0ae74}
+#btnPiLoginStart[hidden]{display:none!important}
+#btnPiLoginStart{background:linear-gradient(#f1d29d,#c79258);color:#24150d}
+#btnOpenImg{
+  cursor:pointer;color:#ffecc6;background:linear-gradient(#946133,#54311e);font-weight:850;
+  box-shadow:inset 0 1px #f7d49955,0 3px 9px #0a0d0a91;
+}
+#btnPiLoginStart:not([hidden]) + #btnOpenImg{background:#232b21;border-color:#a88c5f}
+#piLogin .langbar{
+  display:grid!important;width:100%;max-width:none!important;grid-template-columns:repeat(5,minmax(0,1fr));
+  gap:4px!important;margin:0!important;padding:0!important;
+}
+#piLogin .langbar button {
+  font-size:clamp(7px,3cqh,10px)!important;padding:0 2px!important;min-height:clamp(23px,11cqh,35px);
+  border-radius:6px!important;border:1px solid #d8b27a5f!important;background:#25291e!important;color:#fff1d9!important;
+}
+#piLogin .langbar button[aria-pressed=true]{color:#291e0f!important;background:#ecc185!important;border-color:#ffdfab!important}
+.pi-status{display:none;margin:0;width:100%;padding:5px 7px;background:#381e25;border:1px solid #d69176;border-radius:7px;font-size:11px;color:#fff1dd;text-align:center;line-height:1.35}
 .pi-status.pi-pending{background:#29251e;border-color:#caa974}
 #btnPiLoginStart:disabled,#btnPiLoginSplash:disabled{opacity:.65;cursor:wait}
+#piLogin button:focus-visible,#pauseOv button:focus-visible{outline:2px solid #ffde9c;outline-offset:2px}
+#buildInfo{display:none}
+html[data-debug='true'] #buildInfo{display:block}
+#pauseOv{
+  background:#09120ed0;padding:12px;overflow:auto;
+}
+.pause-panel{
+  width:min(270px,85%);max-height:100%;overflow:auto;padding:clamp(10px,4vh,22px);
+  display:grid;gap:6px;text-align:center;border:1px solid #c7a372a8;
+  background:linear-gradient(155deg,#332c21,#17231b);border-radius:16px;
+  box-shadow:0 14px 46px #050b08ac,inset 0 0 0 3px #edbf7c10;
+}
+.pause-ttl{font:800 clamp(17px,4.5vmin,28px)/1.1 Georgia,serif;color:#ffe3b2;margin:0 0 4px}
+.pause-item{width:100%;margin:0;padding:6px;min-height:34px;border:1px solid #a38962;border-radius:8px;background:#2e2e22;color:#f9e9cf}
+.pause-item.green{color:#162516;background:linear-gradient(#ceddab,#a8bb7c);border:1px solid #e1eabd}
+.stage-note{
+  width:max-content;max-width:min(68%,380px);margin:5px 9px 0 auto;padding:5px 10px;
+  border:1px solid #d3b67994;border-radius:7px;background:#20251de3;color:#fff1d0;text-align:start;
+  font:12px/1.22 system-ui;box-shadow:0 4px 14px #09120e77;animation:stage-note 3.3s both;
+}
+.stage-note strong,.stage-note small{display:block}
+.stage-note small{font-size:10px;color:#f0d4ab}
+.stage-note[hidden],#gameWrapper:has(#pauseOv.show) .stage-note{display:none}
+@keyframes stage-note{0%{opacity:0}8%,85%{opacity:1}100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.stage-note{animation:none}}
+#levelSelect .lv-btn.signature{position:relative}
+#levelSelect .lv-btn.signature:not(:disabled)::before{
+  content:"";width:5px;height:5px;background:#ffdd97;transform:rotate(45deg);position:absolute;
+  inset:5px 5px auto auto;opacity:.8;
+}
 </style>
 
   <script>
@@ -812,17 +902,17 @@ body:has(#loadingScreen.active,#worldSelect.active,#levelSelect.active) #buildIn
 
 <!-- PI LOGIN -->
 <div class="screen" id="piLogin">
-  <div class="pi-sym">π</div>
-  <div class="pi-ttl">Super Cowboy</div>
-  <div class="pi-sub">Sign in to save your progress and join the leaderboard!</div>
-  <button type="button" id="btnPiLoginStart" class="pi-btn" onclick="piAuth()" hidden>🔐 Login with Pi Network</button>
-  <img id="btnOpenImg" src="assets/buttons/btn_open.png" onclick="enterGame()" alt="Open"
-       style="height:72px;width:auto;max-width:80%;cursor:pointer;display:block;margin:6px auto;"
-       onerror="this.style.display='none';document.getElementById('btnOpenFallback').style.display='block'">
-  <button id="btnOpenFallback" class="pi-btn" onclick="enterGame()" style="display:none;">▶ Open</button>
-  <div id="piLoginMsg" class="pi-status" role="status" aria-live="polite" dir="auto"></div>
-  <div style="margin-top:20px;font-size:10px;color:#555;text-align:center;max-width:260px;line-height:1.6;">
-    Requires Pi Browser
+  <div class="entry-panel">
+    <div class="entry-main">
+      <h1 class="pi-ttl">Super Cowboy</h1>
+      <p class="pi-sub" dir="auto">Sign in to save your progress and join the leaderboard!</p>
+      <div class="entry-actions">
+        <button type="button" id="btnPiLoginStart" class="pi-btn" onclick="piAuth()" hidden>🔐 Login with Pi Network</button>
+        <button type="button" id="btnOpenImg" onclick="enterGame()">▶ Open game</button>
+      </div>
+      <div id="piLoginMsg" class="pi-status" role="status" aria-live="polite" dir="auto"></div>
+    </div>
+    <div class="entry-langs"><div class="atlas-kicker">Language</div></div>
   </div>
 </div>
 
@@ -886,6 +976,9 @@ body:has(#loadingScreen.active,#worldSelect.active,#levelSelect.active) #buildIn
         <div class="hi"><img id="hudCoinImg" src="assets/buttons/coin.png" style="width:20px;height:20px;vertical-align:middle;margin-right:2px;" onerror="this.style.display='none';this.nextSibling.style.display=''"><span style="display:none">🪙</span><span id="hCoins">0</span></div>
       </div>
       <div id="hPow"></div>
+      <div class="stage-note" id="stageNote" hidden role="status" dir="auto">
+        <strong id="stageName"></strong><small id="stageHint"></small>
+      </div>
     </div>
 
     <!-- Ammo -->
@@ -978,11 +1071,13 @@ body:has(#loadingScreen.active,#worldSelect.active,#levelSelect.active) #buildIn
     </div>
 
     <!-- PAUSE -->
-    <div id="pauseOv">
-      <div class="pause-ttl">⏸ PAUSED</div>
+    <div id="pauseOv" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+      <div class="pause-panel">
+      <div class="pause-ttl" id="pauseTitle">⏸ PAUSED</div>
       <button class="pause-item green" onclick="resumeGame()">▶ Resume</button>
       <button class="pause-item" onclick="retryLvl()">🔄 Restart</button>
       <button class="pause-item" onclick="backToLevels()">🗺️ Level Select</button>
+      </div>
     </div>
 
   </div><!-- #gameWrapper -->
@@ -1040,7 +1135,7 @@ body:has(#loadingScreen.active,#worldSelect.active,#levelSelect.active) #buildIn
 /* Loads the game files with a fresh version stamp, so changed files are always downloaded
    instead of old cached copies. To publish an update, just edit version.json (bump "code"/"assets"). */
 (function () {
-  var FILES = ['js/i18n.js', 'js/levels.js', 'js/assets.js', 'js/game.js'];
+  var FILES = ['js/i18n.js', 'js/stages.js', 'js/assets.js', 'js/game.js'];
 
   function start(code, assets) {
     window.APP_VERSION = code;

@@ -327,11 +327,13 @@ const OBJ_SETS = {
   },
 };
 const _objStore = {};     // theme -> { file: { el, ok, dir } }
+const FIELD_FLORA = { file:'Field_flora.png', sw:144, sh:116, cols:4, rows:2, base:108 };
+let _fieldFlora = [];
 window._objUrls = [];     // للتخزين على الجهاز
 window._objFailed = [];
 function _objFiles(theme) {
   const set = OBJ_SETS[theme]; if (!set) return [];
-  return [...new Set(set.trees.concat(set.props).map(e => e[0]))];
+  return [...new Set(set.trees.concat(set.props).map(e => e[0]).concat(FIELD_FLORA.file))];
 }
 function _objLoadOne(theme, file, box, dirIdx) {
   const ent = box[file] || (box[file] = { el: null, ok: false });
@@ -760,11 +762,14 @@ function _updateBuildInfo() {
   const i = document.getElementById('buildInfo');
   const inPiBrowser = /PiBrowser/i.test(navigator.userAgent || '');
   let framed = false; try { framed = window.self !== window.top; } catch(e) { framed = true; }
-  if (i) i.textContent = BUILD_ID + ' · v:' + (window.APP_VERSION || '?') + ' · SDK:' + (typeof Pi !== 'undefined' ? 'ok' : 'missing') +
+  if (i && new URLSearchParams(location.search).get('debug') === '1') {
+    document.documentElement.dataset.debug = 'true';
+    i.textContent = BUILD_ID + ' · v:' + (window.APP_VERSION || '?') + ' · SDK:' + (typeof Pi !== 'undefined' ? 'ok' : 'missing') +
     ' · sandbox:' + _inPiSandbox() + ' · PiBrowser:' + (inPiBrowser ? 'yes' : 'no') +
     ' · init:' + (_piInited ? 'ok' : ('fail' + (_piInitError ? '(' + _piInitError + ')' : ''))) +
     ' · framed:' + (framed ? 'yes' : 'no') +
     ' · assets:' + ((window._assetsFailed && window._assetsFailed.length) ? ('missing ' + window._assetsFailed.length + ' [' + window._assetsFailed.slice(0, 3).map(p => String(p).replace(/^assets\//, '')).join(', ') + ']') : 'ok');
+  }
 }
 
 function _updatePiUI() {
@@ -1079,7 +1084,13 @@ function buildWorldGrid() {
     const art = document.createElement('span');
     art.className = 'world-art';
     const img = UI_IMGS[w.img];
-    if (img) art.style.backgroundImage = `url(${img.src})`;
+    if (img && img.src) {
+      const preview = document.createElement('img');
+      preview.src = img.src;
+      preview.alt = '';
+      preview.draggable = false;
+      art.appendChild(preview);
+    }
     const index = document.createElement('span');
     index.className = 'world-index';
     index.textContent = String(w.id).padStart(2, '0');
@@ -1155,6 +1166,13 @@ function buildLevelGrid(wid) {
     btn.type = 'button';
     btn.disabled = !unlocked;
     btn.textContent = lv - startLv + 1;
+    const stage = LEVELS[lv];
+    if (stage?.name) {
+      const label = document.documentElement.lang === 'ar' ? stage.nameAr || stage.name : stage.name;
+      btn.title = label;
+      btn.setAttribute('aria-label', `${lv - startLv + 1} · ${label}`);
+      if (stage.signature) btn.classList.add('signature');
+    }
     if (unlocked) {
       const _m = (GS.stars || {})[lv] || 0;
       if (_m) { const sp = document.createElement('span'); sp.className = 'lv-st'; sp.textContent = [1, 2, 4].map(b => (_m & b) ? '★' : '☆').join(''); btn.appendChild(sp); }
@@ -1167,6 +1185,19 @@ function buildLevelGrid(wid) {
 }
 
 // ── START LEVEL ──
+let stageNoteTimeout;
+function showStageNote(ld, isRetry) {
+  const note = document.getElementById('stageNote');
+  clearTimeout(stageNoteTimeout);
+  note.hidden = true;
+  if (isRetry || !ld.name) return;
+  const ar = document.documentElement.lang === 'ar';
+  document.getElementById('stageName').textContent = ar ? ld.nameAr || ld.name : ld.name;
+  document.getElementById('stageHint').textContent = (ar ? ld.introAr || ld.intro : ld.intro) || '';
+  void note.offsetWidth; // Restart fade when changing stage, even if the prior note was showing.
+  note.hidden = false;
+  stageNoteTimeout = setTimeout(() => { note.hidden = true; }, 3300);
+}
 const NEW_LEVEL_MIN_LIVES = 3;   // كل مرحلة جديدة تبدأ بـ 3 قلوب على الأقل (القلوب المشتراة الأكثر من 3 تبقى). ضع 0 لإيقاف ذلك
 function startLevel(n, isRetry) {
   const ld = LEVELS[n];
@@ -1198,6 +1229,7 @@ function startLevel(n, isRetry) {
   startTimer(ld.time);
   updHUD(); updAmmo();
   showScreen('gameScreen');
+  showStageNote(ld, isRetry);
   AMB.start(ld.theme);
   try { ensureObjs(ld.theme); } catch (e) {}
 
@@ -1505,6 +1537,58 @@ function buildWorld(ld) {
 
   // Decorative objects (no collision) — لا يتجاوز الأكسسوار حافة الحفرة
   window._decos = _densifyDecos(ld, _fitDecos(ld, decos));
+  _fieldFlora = _buildFieldFlora(ld, window._decos);
+}
+
+// Small backdrop flora, seeded once per level. No tile, prize or physics data is changed.
+function _buildFieldFlora(ld, decos) {
+  const { cells, cols, gndRow:g, theme } = ld;
+  if (!cells?.[g] || cols < 12) return [];
+  const reserved = new Uint8Array(cols);
+  const mark = (a, b) => { for (let c=Math.max(0,a); c<=b && c<cols; c++) reserved[c]=1; };
+  for (const d of decos) {
+    if (Math.abs(d.r + 1 - g) > 1) continue;
+    mark(d.c, d.c + Math.ceil(_objPick(theme, d)[1]) - 1);
+  }
+  for (const sp of ld.spikeGroups || []) mark(sp.c - 1, sp.c + sp.w);
+  for (const zone of ld.secrets || []) {
+    if (zone.kind === 'sky') continue;
+    if (Number.isFinite(zone.c)) mark(zone.c - 1, zone.c + (zone.w || zone.len || 1));
+  }
+  for (const it of [...(ld.breakables || []), ...(ld.ammos || []), ...(ld.items || [])]) {
+    if (it.r >= g - 2) mark(it.c, it.c);
+  }
+  const floor = cells[g];
+  for (let c=0; c<cols; c++) {
+    if (floor[c] !== T.GND) { mark(c-1,c+1); continue; }
+    for (let r=Math.max(0,g-2); r<g; r++) {
+      const v=cells[r]?.[c];
+      if (v !== T.AIR && v !== T.WALKER && v !== T.FLYER) { mark(c,c); break; }
+    }
+  }
+  const lo=Math.max(3,(ld.startCol || 1)+3), hi=Math.min(cols-4,(ld.goal?.c ?? cols-3)-3);
+  let seed=((cols * 1103515245) ^ (g * 2207) ^ ((ld.world || 1) * 32731) ^ ((ld.num || ld.id || 1) * 233)) >>> 0;
+  const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0) / 4294967296);
+  const plants=[];
+  let prev=-1;
+  const plant=(c,w)=>{
+    let i=Math.floor(rnd()*8);
+    if (i===prev) i=(i+1+Math.floor(rnd()*6))%8;
+    prev=i;
+    plants.push({i,x:c*TS+(TS-w)*.5+(rnd()-.5)*6,w,y:g*TS+2});
+  };
+  for (let c=lo;c<hi;) {
+    if (reserved[c]) { c++; continue; }
+    const pair=c+1<hi && !reserved[c+1] && rnd()<.71;
+    if (pair) {
+      plant(c,26+rnd()*9);
+      plant(c+1,32+rnd()*16);
+    } else {
+      plant(c,23+rnd()*8);
+    }
+    c += (pair ? 2 : 1) + 2 + Math.floor(rnd()*4);
+  }
+  return plants;
 }
 
 // أكسسوارات إضافية: أنواع أكثر وكثافة أعلى على الأرض الصلبة فقط (بلا تجاوز للحفر، وبلا تداخل مع الأشواك/النابض/البداية/القصر)
@@ -2550,6 +2634,7 @@ function render() {
   ctx.save();
   ctx.translate(-camera.x, -camera.y);
   drawDecos();
+  drawGroundFlora();
   drawRoomBacks();
   drawTiles();
   const _dim = WORLD_DIM[LEVELS[GS.curLevel]?.theme] || 0;
@@ -3104,6 +3189,29 @@ function drawDecos() {
       const dh = (ent.h / ent.w) * dw;
       ctx.drawImage(ent.el, wx, wy + TS - dh + 3, dw, dh);
     }
+  }
+}
+
+function drawGroundFlora() {
+  if (!_fieldFlora.length) return;
+  const world=LEVELS[GS.curLevel]?.theme || 'nature';
+  const atlas=_objStore[world]?.[FIELD_FLORA.file];
+  if (!atlas?.ok) return;   // decorative asset: never blocks loading or play
+  const { sw,sh,cols,rows,base }=FIELD_FLORA;
+  if (atlas.w !== sw*cols || atlas.h !== sh*rows) return;
+  const left=camera.x-56,right=camera.x+(parseInt(canvas.style.width)||canvas.width);
+  let lo=0,hi=_fieldFlora.length;
+  while (lo<hi) {
+    const mid=(lo+hi)>>>1;
+    if (_fieldFlora[mid].x<left) lo=mid+1; else hi=mid;
+  }
+  for (let n=lo;n<_fieldFlora.length;n++) {
+    const p=_fieldFlora[n];
+    if (p.x>right) break;
+    if (p.x+p.w<camera.x) continue;
+    const scale=p.w/sw;
+    ctx.drawImage(atlas.el,(p.i%cols)*sw,Math.floor(p.i/cols)*sh,sw,sh,
+                  p.x,p.y-base*scale,p.w,sh*scale);
   }
 }
 

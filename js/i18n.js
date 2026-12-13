@@ -8,6 +8,8 @@
 var L = ['en','ar','fr','es','pt','tr','id','ru','de','it','vi','hi','bn','th','ja','ko','zh','fil','pl','fa'];
 var NAMES = ['English','العربية','Français','Español','Português','Türkçe','Indonesia','Русский','Deutsch','Italiano','Tiếng Việt','हिन्दी','বাংলা','ไทย','日本語','한국어','中文','Filipino','Polski','فارسی'];
 var R = {
+ openGame:["▶ Open game","▶ افتح اللعبة","▶ Ouvrir le jeu","▶ Abrir el juego","▶ Abrir o jogo","▶ Oyunu aç","▶ Buka game","▶ Открыть игру","▶ Spiel öffnen","▶ Apri il gioco","▶ Mở trò chơi","▶ गेम खोलें","▶ গেম খুলুন","▶ เปิดเกม","▶ ゲームを開く","▶ 게임 열기","▶ 打开游戏","▶ Buksan ang laro","▶ Otwórz grę","▶ ورود به بازی"],
+ entryLang:["Language","اللغة","Langue","Idioma","Idioma","Dil","Bahasa","Язык","Sprache","Lingua","Ngôn ngữ","भाषा","ভাষা","ภาษา","言語","언어","语言","Wika","Język","زبان"],
  shopS:["Shop","المتجر","Boutique","Tienda","Loja","Mağaza","Toko","Магазин","Shop","Negozio","Cửa hàng","दुकान","দোকান","ร้านค้า","ショップ","상점","商店","Tindahan","Sklep","فروشگاه"],
  scoresS:["Scores","النتائج","Classement","Puntajes","Placar","Skorlar","Skor","Рейтинг","Bestenliste","Classifica","Xếp hạng","स्कोर","স্কোর","อันดับ","ランキング","순위","排行榜","Iskor","Wyniki","امتیازها"],
  back:["← Back","← رجوع","← Retour","← Atrás","← Voltar","← Geri","← Kembali","← Назад","← Zurück","← Indietro","← Quay lại","← वापस","← পিছনে","← กลับ","← 戻る","← 뒤로","← 返回","← Bumalik","← Wstecz","← بازگشت"],
@@ -137,7 +139,7 @@ function buildBar(id) {
     b.onclick = function (e) { if (e) e.stopPropagation(); setLang(c); };
     bar.appendChild(b);
   });
-  (el.querySelector('.boot-langs') || el).appendChild(bar);
+  (el.querySelector('.boot-langs, .entry-langs') || el).appendChild(bar);
 }
 function setLang(c) {
   if (L.indexOf(c) < 0) return;
