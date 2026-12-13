@@ -1450,7 +1450,10 @@ function buildWorld(ld) {
   // Enemies - تقليل 25% + إصلاح الطيران
   // حذف ثابت (كل رابع عدو) بدل العشوائي: نفس الأعداء في كل مرة تُعاد فيها المرحلة
   const filteredEnemies = enDefs.filter((e, i) => i === 0 || i % 4 !== 3);
+  const fieldFoes = pickFieldFoes(ld, filteredEnemies);
   for (const e of filteredEnemies) {
+    const field = fieldFoes.get(e);
+    if (field) { enemies.push(makeFieldFoe(field, ld)); continue; }
     const sprData = getSpriteData(e.type);
     const canFly = sprData.fly;
     const actualFly = e.fly && canFly;
@@ -2023,11 +2026,284 @@ function updCrumbles(dt) {
   }
 }
 
+// ── WORLD FOES: fixed-size eight-frame atlases and safe authored patrol slots ──
+// New species reuse hand-placed enemy slots. No level cells, timers, payouts, or
+// persistence fields are added or changed when the variants are selected.
+const FIELD_FOES = Object.freeze({
+  nature:    { type:'mossRam',   w:62, h:48, fly:false, speed:0.98, contrast:'#e2fb9d' },
+  graveyard: { type:'wickShade', w:58, h:56, fly:true,  speed:1.15, contrast:'#cbfff1' },
+  winter:    { type:'frostHare', w:60, h:57, fly:false, speed:0.93, contrast:'#e8ffff' },
+  desert:    { type:'duneShell', w:63, h:48, fly:false, speed:0.91, contrast:'#fff1ab' }
+});
+
+function pickFieldFoes(ld, slots) {
+  const spec = FIELD_FOES[ld.theme], picked = new Map();
+  if (!spec || !slots.length) return picked;
+  const G = ld.gndRow, cells = ld.cells, start = ld.startCol || 1;
+  const goal = ld.goal ? ld.goal.c : ld.cols - 4;
+  const stage = ((ld.id - 1) % 25) + 1;
+  const candidate = [];
+  const at = (r, c) => cells[r]?.[c];
+  const pass = v => v === T.AIR || v === T.COIN || v === T.AMMO || v === T.HEART;
+  const hazards = (c, r) =>
+    (ld.spikeGroups || []).some(s => c >= s.c - 1 && c <= s.c + s.w) ||
+    (ld.breakables || []).some(b => b.c === c && b.r >= r - 1 && b.r <= r + 2) ||
+    (ld.movers || []).some(m => c >= m.c && c < m.c + m.span && Math.abs(m.r - r) <= 1);
+  for (const e of slots) {
+    const c = Math.floor(e.c), r = Math.round(e.r);
+    if (c < start + 13 || c > goal - 12 || Boolean(e.fly) !== spec.fly) continue;
+    if (slots.some(o => o !== e && Math.abs(o.c - e.c) < 3 && Math.abs(o.r - e.r) < 2)) continue;
+    if (spec.fly ? (r < 2 || r > G - 3) : (r < G - 3 || r > G - 1)) continue;
+    for (const radius of [3, 2, 1]) {
+      let clear = true;
+      for (let cc = c - radius; clear && cc <= c + radius + 1; cc++) {
+        if (spec.fly) {
+          for (let rr = r - 1; clear && rr <= Math.min(G - 1, r + 3); rr++) clear = pass(at(rr, cc)) && !hazards(cc, rr);
+        } else {
+          clear = at(G, cc) === T.GND && pass(at(G - 1, cc)) && pass(at(G - 2, cc)) && !hazards(cc, G - 1);
+        }
+      }
+      if (clear) {
+        candidate.push({ slot:e, spec, radius });
+        break;
+      }
+    }
+  }
+  candidate.sort((a,b) => a.slot.c - b.slot.c);
+  const first = candidate[0];
+  if (first) picked.set(first.slot, first);
+  if (first && stage >= 14) {
+    const last = candidate.find(p => p.slot.c - first.slot.c >= 17 && p.slot.c >= start + (goal - start) * 0.45);
+    if (last) picked.set(last.slot, last);
+  }
+  return picked;
+}
+
+function makeFieldFoe({slot, spec, radius}, ld) {
+  const x = slot.c * TS;
+  const y = spec.fly ? slot.r * TS : ld.gndRow * TS - spec.h;
+  return {
+    x, y, vx:0, vy:0, w:spec.w, h:spec.h, type:spec.type, spec,
+    fly:spec.fly, dir:slot.dir < 0 ? -1 : 1, dead:false, onGnd:!spec.fly,
+    baseY:y, anchorX:x,
+    minX:x - radius * TS + 3,
+    maxX:x + (radius + 2) * TS - spec.w - 3,
+    frame:0, ft:0, cycle:0, phase:'patrol', phaseT:0,
+    cool:36 + ((Math.floor(slot.c) * 7 + ld.id * 13) % 42)
+  };
+}
+
+function tickFieldFoe(e, dt) {
+  // Clamp only these new patrols. Existing players and original enemy physics
+  // never enter this code, and existing stomp / shot handling still applies.
+  dt = Math.min(2, Math.max(0, dt));
+  e.cycle += dt;
+  e.cool -= dt;
+  e.phaseT -= dt;
+  const px = player && !player.dead ? player.x + player.w / 2 - (e.x + e.w / 2) : Infinity;
+  const close = Math.abs(px) < 136 && player && Math.abs(player.y + player.h - e.y - e.h) < 79;
+  if (e.phase !== 'patrol' && e.phaseT <= 0) {
+    if (e.phase === 'wind') {
+      e.phase = 'act';
+      e.phaseT = e.type === 'mossRam' ? 28 : e.type === 'duneShell' ? 38 : 33;
+      if (e.type === 'frostHare') { e.vy = -4.65; e.onGnd = false; }
+    } else if (e.phase === 'act') {
+      e.phase = 'rest'; e.phaseT = e.type === 'wickShade' ? 32 : 39;
+    } else e.phase = 'patrol';
+  }
+  if (e.phase === 'patrol' && e.cool <= 0 && (e.fly ? Math.abs(px) < 220 : e.onGnd && (close || e.type !== 'mossRam'))) {
+    e.phase = 'wind';
+    e.phaseT = e.type === 'mossRam' ? 27 : e.type === 'wickShade' ? 26 : 19;
+    e.cool = e.type === 'frostHare' ? 115 : e.type === 'duneShell' ? 163 : 144;
+    if (close && e.type === 'mossRam') e.dir = px < 0 ? -1 : 1;
+  }
+
+  const pace = e.phase === 'wind' ? 0 :
+    e.phase === 'act' ? (e.type === 'mossRam' ? 2.55 : e.type === 'duneShell' ? 2.16 : 1.31) :
+    e.phase === 'rest' ? 0.43 : e.spec.speed;
+  e.vx = pace * e.dir;
+  let nx = e.x + e.vx * dt;
+  if (nx < e.minX || nx > e.maxX) {
+    nx = Math.max(e.minX, Math.min(e.maxX, nx));
+    e.dir = nx === e.minX ? 1 : -1;
+    if (e.phase === 'act' && e.type !== 'frostHare') { e.phase = 'rest'; e.phaseT = 32; }
+  }
+  if (!e.fly) {
+    const ahead = {x:nx + (e.dir > 0 ? e.w - 3 : 1), y:e.baseY + e.h + 1, w:2, h:3};
+    if (!solidTiles.some(t => t.type === T.GND && !t.isBreakable && overlaps(ahead, t))) {
+      nx = e.x;
+      e.dir *= -1;
+      if (e.phase === 'act') { e.phase = 'rest'; e.phaseT = 33; }
+    }
+  }
+  if (solidTiles.some(t => t.type === T.GND && overlaps({x:nx,y:e.y,w:e.w,h:e.h},t))) {
+    nx = e.x;
+    e.dir *= -1;
+  }
+  e.x = nx;
+  if (e.fly) {
+    const impact = e.phase === 'act' ? Math.sin(Math.PI * Math.max(0, 1 - e.phaseT / 33)) * 25 : 0;
+    const desiredY = e.baseY + Math.sin(e.cycle * 0.071) * 10 + impact - (e.phase === 'wind' ? 5 : 0);
+    const ny = e.y + (desiredY - e.y) * Math.min(1, 0.12 * dt);
+    if (!solidTiles.some(t => t.type === T.GND && overlaps({x:e.x,y:ny,w:e.w,h:e.h},t))) e.y = ny;
+  } else {
+    const previousY = e.y;
+    e.vy = Math.min(8, e.vy + 0.34 * dt);
+    e.y += e.vy * dt;
+    e.onGnd = false;
+    for (const t of solidTiles) {
+      if (t.type !== T.GND || !overlaps(e, t)) continue;
+      if (e.vy >= 0 && previousY + e.h <= t.y + 1) {
+        e.y = t.y - e.h; e.vy = 0; e.onGnd = true;
+      } else if (e.vy < 0 && previousY >= t.y + t.h - 1) {
+        e.y = t.y + t.h; e.vy = 0;
+      }
+    }
+  }
+  e.ft += dt * (e.phase === 'act' ? 1.75 : 1);
+  e.frame = Math.floor(e.ft / (e.fly ? 5 : 6)) % 8;
+}
+
+// Each atlas is painted once on demand, then reused by every instance of the
+// species. Canvas vectors yield crisp mobile-size sprites without extra loads.
+const fieldFoeAtlases = new Map();
+function fieldFoeAtlas(spec) {
+  if (fieldFoeAtlases.has(spec.type)) return fieldFoeAtlases.get(spec.type);
+  const atlas = document.createElement('canvas'), stride = 72, height = 64;
+  atlas.width = stride * 8; atlas.height = height;
+  const k = atlas.getContext('2d');
+  const shades = (x,y,a,b) => { const g = k.createLinearGradient(0,x,0,y); g.addColorStop(0,a); g.addColorStop(1,b); return g; };
+  const ink = '#1a2434';
+  function shape(pts, fill, line = ink, width = 2) {
+    k.beginPath(); k.moveTo(pts[0], pts[1]);
+    for (let p = 2; p < pts.length; p += 2) k.lineTo(pts[p], pts[p+1]);
+    k.closePath(); k.fillStyle = fill; k.fill();
+    if (line) { k.strokeStyle = line; k.lineWidth = width; k.stroke(); }
+  }
+  function oval(x,y,w,h,fill,line = ink,width = 2) {
+    k.beginPath(); k.ellipse(x,y,w,h,0,0,Math.PI*2); k.fillStyle = fill; k.fill();
+    if (line) { k.strokeStyle=line; k.lineWidth=width; k.stroke(); }
+  }
+  function trace(points, ink, width=2) {
+    k.beginPath(); k.moveTo(points[0],points[1]);
+    for (let i=2;i<points.length;i+=2) k.lineTo(points[i],points[i+1]);
+    k.strokeStyle=ink; k.lineWidth=width; k.stroke();
+  }
+  for (let i=0; i<8; i++) {
+    const angle = i * Math.PI / 4;
+    const step = Math.sin(angle), stride2 = Math.cos(angle), bump = Math.abs(step);
+    k.save(); k.translate(i*stride,0); k.lineJoin='round'; k.lineCap='round';
+    if (spec.type === 'mossRam') {
+      oval(35,60,26,3,'#172c334f',null);
+      for (const dx of [12,27,44,57]) {
+        const stride = (dx % 2 === 0 ? step : -step) * 4;
+        trace([dx,43,dx-3+stride,53, dx-8+stride,58-(stride>0?2:0)],'#203830',6);
+        trace([dx,43,dx-3+stride,53, dx-8+stride,58-(stride>0?2:0)],'#6e8550',3);
+      }
+      k.translate(0,-bump*1.7);
+      shape([8,45,9,31,21,20,35,15,51,18,62,31,62,42,53,49,21,51],shades(17,51,'#a7ce58','#39583f'));
+      shape([10,31,19,20,32,16,41,19,31,32,21,40,13,41],shades(17,44,'#e6f191','#729348'));
+      shape([32,24,41,19,51,21,57,28,49,30,44,37,35,37], '#7da651','#4c713e',1.4);
+      shape([11,34,6,25,5,33,10,44,20,49,40,46,38,39,25,34], '#456846');
+      shape([48,39,52,31,60,32,66,38,67,45,60,50,49,47],shades(31,50,'#778e58','#425b43'));
+      shape([60,38,64,28,68,24,67,36,64,42], '#e2f0b3');
+      oval(57,39,3.5,3,'#f5e29e'); oval(58,39,1.25,1.4,'#1a2434',null);
+      oval(23,26,4,2,'#f4ffd79a',null); oval(29,23,2,1.3,'#e1fa9a',null);
+      trace([16,41,23,45,37,45],'#bce4775e',1.5);
+    } else if (spec.type === 'wickShade') {
+      k.translate(0,step*2);
+      const wing = 11+bump*7, lift = step*4;
+      shape([31,28,23,17-lift,14,12-lift,7,14,9,28,8,42,25,37,31,42],shades(13,43,'#aba6d0','#4e4e82'));
+      shape([45,23,55,16+lift,66,16+lift,64,27,68,42,60,38,54,43,48,42],shades(13,44,'#9daccf','#5c5386'));
+      trace([29,29,19,24-lift,14,18],'#d3cff5',1.6);
+      trace([50,28,55,wing,63,20+lift],'#d3cff5',1.6);
+      oval(38,37,14,17,'#4cbdb849',null);
+      shape([24,36,27,24,37,14,46,16,54,25,55,40,49,47,44,55+lift,38,49,30,57-lift,27,46],shades(14,57,'#a7e3ce','#47738d'));
+      shape([30,34,32,26,42,22,50,30,50,40,44,45,34,41],shades(26,44,'#244455','#172d43'));
+      oval(39,32,2.5,3.7,'#e8ffc6',null); oval(46,32,2,3,'#ffec9e',null);
+      trace([36,38,41,39,46,38],'#81ddd5',1.4);
+      shape([21,42,25,41,26,51,22,55,18,51], '#547a96');
+      trace([44,44,46,48,54,48],'#9af4e5',1.6);
+      oval(55,47,5,5,'#ffd87844',null);
+      oval(55,47,2.25,2.3,'#ffe9a2',null);
+    } else if (spec.type === 'frostHare') {
+      oval(36,60,23,3,'#23334f58',null);
+      const kick = stride2*5;
+      shape([22,44,16,50,13+kick,56,14+kick,59,27+kick,59,29,55,34,50], shades(45,59,'#8abfd4','#3b728c'));
+      shape([36,42,45,48,50-kick,57,48-kick,60,58-kick,60,63,57,56,52,48,45],shades(45,60,'#caeef5','#5896af'));
+      k.translate(0,-bump*2.2);
+      oval(17,41,7,7,'#d8f4ef');
+      shape([19,41,20,31,29,25,41,26,50,35,51,44,44,51,27,52,19,46],shades(26,51,'#adf1ef','#5289ad'));
+      shape([25,31,28,19,34,15,42,23,39,30,33,33],shades(18,33,'#ecfffa','#6eb5d0'));
+      shape([32,30,40,16,48,18,48,32,40,36], '#8ccce1');
+      shape([43,26,42+step*2,16,42+step*2,5,48,4,51,15,51,24],shades(6,26,'#e3faf9','#7bb2ce'));
+      shape([48,26,53+step*3,11,59+step*3,8,62,13,57,28],shades(7,28,'#f2ffff','#7cd2e9'));
+      trace([55,23,58+step*2,12],'#cd9bae',2.2);
+      shape([44,30,49,24,58,25,63,30,67,37,60,43,49,41,43,36],shades(23,44,'#f9ffff','#9fd3e0'));
+      oval(57,31,3.45,3.2,'#173047',null); oval(58,30,1.25,1.1,'#fff',null);
+      oval(65,35,2.8,1.9,'#3d718c',null);
+      trace([32,39,39,44,45,43],'#d8fffa',2.1);
+    } else {
+      oval(35,60,25,3,'#3f2c3e50',null);
+      const q = i % 4;
+      for (const x of [17,29,43,55]) {
+        const a = step*(x<40 ? 4 : -4);
+        trace([x,44,x-2+a,53,x+5+a,58-(a>0?2:0)],'#482946',6);
+        trace([x,44,x-2+a,53,x+5+a,58-(a>0?2:0)],'#be6946',3);
+      }
+      k.translate(0,-bump*1.3);
+      shape([8,44,12,30,22,20,35,18,48,23,57,30,61,40,56,49,44,53,24,51],shades(17,53,'#f4ba74','#98434e'));
+      shape([16,33,25,25,35,24,46,28,51,35,47,45,36,49,25,46,17,40],shades(25,49,'#f9d987','#bb6248'));
+      shape([24,35,27,30,34,29,43,34,44,41,37,45,29,44,24,40],shades(30,45,'#e89360','#96575b'));
+      oval(34,37,5,4.3,q<2 ? '#ffdc9b' : '#f5af63','#9c514b',1.3);
+      shape([42,34,47,37,52,35,59,35,65,41,66,47,60,51,49,46], '#aa5654');
+      shape([61,40,66,35,70,38,67,42,69,45,64,48,61,45], '#f1b672');
+      oval(59,42,3.25,2.65,'#fff1a0'); oval(60,42,1.25,1.35,'#382233',null);
+      trace([13,35,14,43,22,48,30,51],'#fce1a480',1.4);
+      trace([20,28,25,25,32,24],'#fff5b8a6',1.8);
+    }
+    k.restore();
+  }
+  const result = {img:atlas, stride, height};
+  fieldFoeAtlases.set(spec.type, result);
+  return result;
+}
+
+function drawFieldFoe(e) {
+  const a = fieldFoeAtlas(e.spec);
+  ctx.save();
+  ctx.translate(e.x + e.w / 2, e.y + e.h);
+  if (e.dir < 0) ctx.scale(-1,1);
+  if (e.phase === 'wind') {
+    ctx.fillStyle = e.spec.contrast;
+    ctx.globalAlpha = 0.47 + Math.sin(e.cycle*0.46) * 0.18;
+    for (let n=0;n<3;n++) {
+      const x = e.w * (0.13 + n * 0.145), y = -e.h * 0.85 - (n % 2) * 4;
+      ctx.beginPath();ctx.arc(x,y,2.1,0,Math.PI*2);ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  const squash = e.phase === 'wind' && !e.fly ? 0.90 : 1;
+  const stretches = e.phase === 'act' && (e.type === 'mossRam' || e.type === 'duneShell');
+  const w = e.w * (stretches ? 1.15 : 1.12), h = e.h * squash;
+  ctx.drawImage(a.img, e.frame*a.stride, 0, a.stride, a.height, -w/2, -h, w, h + 1);
+  if (stretches) {
+    ctx.globalAlpha = 0.32; ctx.fillStyle = e.spec.contrast;
+    for (let n=0;n<3;n++) {
+      const phase = ((e.cycle + n * 4) % 12) / 12;
+      ctx.beginPath();ctx.ellipse(-w * (0.36 + phase * 0.30), -3 - n*2 - phase*5, 3.1*phase+1.3, 1.5+phase,0,0,Math.PI*2);ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
 // ── ENEMY UPDATE ──
 function updEnemies(dt) {
   for (const e of enemies) {
     if (e.dead) continue;
     if (player && Math.abs(e.x - player.x) > 1500) continue;   // بعيد جداً عن اللاعب: لا حاجة لمحاكاته (المراحل أطول الآن)
+
+    if (e.spec) { tickFieldFoe(e, dt); continue; }
 
     // Animation
     e.ft += dt;
@@ -2787,6 +3063,8 @@ function drawEnemies() {
     if (e.dead) continue;
     const W = parseInt(canvas.style.width)||canvas.width;
     if (e.x - camera.x > W || e.x + e.w - camera.x < 0) continue;
+
+    if (e.spec) { drawFieldFoe(e); continue; }
 
     const img = SPR[e.type];
     if (!imgOK(img)) {
