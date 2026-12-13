@@ -737,6 +737,15 @@ body:has(#loadingScreen.active,#worldSelect.active,#levelSelect.active) #buildIn
 @container (max-width:500px){.world-art .world-lock{right:4px}.world-art .world-index{left:4px}}
 @media (prefers-reduced-motion:reduce){#loadingScreen .ld-bar{transition:none}}
 
+#btnPiLoginStart{min-height:40px;padding:8px 16px;font-size:14px;color:#24150d}
+#btnPiLoginStart:not([hidden]) + #btnOpenImg{height:42px!important}
+#piLogin:has(#btnPiLoginStart:not([hidden])) .pi-sym{display:none}
+#piLogin:has(#btnPiLoginStart:not([hidden])) .pi-sub{margin-bottom:9px}
+#piLogin:has(#btnPiLoginStart:not([hidden])) .langbar{margin-top:5px!important}
+#piLogin .pi-status:not(:empty) + div{display:none}
+.pi-status{display:none;margin:5px 0;max-width:min(300px,80vw);padding:6px 9px;background:#381e25;border:1px solid #d69176;border-radius:8px;font-size:11px;color:#fff1dd;text-align:center;line-height:1.35}
+.pi-status.pi-pending{background:#29251e;border-color:#caa974}
+#btnPiLoginStart:disabled,#btnPiLoginSplash:disabled{opacity:.65;cursor:wait}
 </style>
 
   <script>
@@ -806,11 +815,12 @@ body:has(#loadingScreen.active,#worldSelect.active,#levelSelect.active) #buildIn
   <div class="pi-sym">π</div>
   <div class="pi-ttl">Super Cowboy</div>
   <div class="pi-sub">Sign in to save your progress and join the leaderboard!</div>
+  <button type="button" id="btnPiLoginStart" class="pi-btn" onclick="piAuth()" hidden>🔐 Login with Pi Network</button>
   <img id="btnOpenImg" src="assets/buttons/btn_open.png" onclick="enterGame()" alt="Open"
        style="height:72px;width:auto;max-width:80%;cursor:pointer;display:block;margin:6px auto;"
        onerror="this.style.display='none';document.getElementById('btnOpenFallback').style.display='block'">
   <button id="btnOpenFallback" class="pi-btn" onclick="enterGame()" style="display:none;">▶ Open</button>
-  <div id="piLoginMsg" style="display:none;margin-top:16px;max-width:300px;padding:10px 12px;background:rgba(120,0,0,0.5);border:1px solid #ff6b6b;border-radius:10px;font-size:11px;color:#ffd0d0;text-align:center;line-height:1.5;white-space:pre-wrap;word-break:break-word;"></div>
+  <div id="piLoginMsg" class="pi-status" role="status" aria-live="polite" dir="auto"></div>
   <div style="margin-top:20px;font-size:10px;color:#555;text-align:center;max-width:260px;line-height:1.6;">
     Requires Pi Browser
   </div>
@@ -832,6 +842,7 @@ body:has(#loadingScreen.active,#worldSelect.active,#levelSelect.active) #buildIn
   </div>
   <div style="position:absolute;top:16px;right:14px;z-index:2;">
     <button id="btnPiLoginSplash" class="pi-btn" onclick="piAuth({stay:true})" style="display:none;padding:7px 14px;font-size:11px;letter-spacing:0;">🔐 Login with Pi</button>
+    <div id="piSplashMsg" class="pi-status" role="status" aria-live="polite" dir="auto"></div>
     <div id="piUserBadge" style="display:none;background:rgba(0,0,0,0.5);border:2px solid #FFD700;border-radius:20px;padding:5px 12px;font-size:11px;color:#FFD700;font-weight:700;"></div>
   </div>
 </div>

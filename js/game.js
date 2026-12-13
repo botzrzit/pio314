@@ -400,7 +400,7 @@ const PROP_FILES = [
   'star_secret.png','gem.png','magnet.png','shield.png','float_platform.png',
   // المنصة المتحركة والبلاطة المتلاشية: صورة واحدة لكل عالم (اختيارية — يوجد بديل برمجي)
   'platform_nature.png','platform_graveyard.png','platform_winter.png','platform_desert.png',
-  'crumble_nature.png','crumble_graveyard.png','crumble_winter.png','crumble_desert.png',
+  'crumble_nature_v2.png','crumble_graveyard_v2.png','crumble_winter_v2.png','crumble_desert_v2.png',
 ];
 // تحميل صورة أكسسوار مع رقم إصدار الملفات (لتفادي نسخة قديمة/خطأ 404 محفوظ في الكاش) ومحاولة ثانية عند الفشل
 function _propLoad(f, attempt) {
@@ -729,48 +729,6 @@ function onIncompletePaymentFound(payment) {
 // ── واجهة الدخول: الشارة + زر "Login with Pi" للضيوف ──
 const BUILD_ID = 'stars-v14';
 
-// ملاحظة بجانب زر الدخول — تتبع لغة اللعبة
-// (إن وُجد المفتاح loginNote في js/i18n.js يُستعمل هو أولاً، وإلا نستعمل هذه الترجمات)
-const _LOGIN_NOTE = {
-  ar: 'التسجيل في المحاولة الثالثة', en: 'Login works on the 3rd try',
-  hi: 'तीसरी कोशिश में लॉगिन होगा', fr: 'Connexion à la 3e tentative',
-  es: 'El acceso funciona al 3.er intento', pt: 'O login funciona na 3ª tentativa',
-  ru: 'Вход срабатывает с 3-й попытки', tr: 'Giriş 3. denemede çalışır',
-  id: 'Login berhasil di percobaan ke-3', zh: '第三次尝试即可登录',
-  de: 'Anmeldung klappt im 3. Versuch', vi: 'Đăng nhập thành công ở lần thử thứ 3',
-  bn: 'তৃতীয় চেষ্টায় লগইন হবে', ur: 'تیسری کوشش میں لاگ ان ہوگا',
-  fa: 'ورود در تلاش سوم انجام می‌شود', ja: '3回目の試行でログインできます',
-  ko: '3번째 시도에 로그인됩니다', th: 'เข้าสู่ระบบสำเร็จในครั้งที่ 3',
-  tl: 'Gumagana ang login sa ika-3 subok',
-};
-function _uiLang() {
-  const cands = [];
-  try { cands.push(window.currentLang, window.curLang, window.LANG, window.lang); } catch (e) {}
-  try { ['lang', 'language', 'gameLang', 'sc_lang', 'appLang'].forEach(k => cands.push(localStorage.getItem(k))); } catch (e) {}
-  cands.push(document.documentElement.lang, navigator.language);
-  for (const c of cands) {
-    const l = String(c || '').toLowerCase().slice(0, 2);
-    if (l && _LOGIN_NOTE[l]) return l;
-  }
-  return 'en';
-}
-function _loginNoteText() {
-  try {
-    if (typeof i18n === 'function') {
-      const v = i18n('loginNote');
-      if (v && v !== 'loginNote' && !/undefined/.test(String(v))) return String(v);
-    }
-  } catch (e) {}
-  return _LOGIN_NOTE[_uiLang()];
-}
-(function () {
-  const st = document.createElement('style');
-  st.textContent = '#btnPiLoginSplash::after{content:attr(data-note);display:block;margin-top:3px;font-size:9px;font-weight:600;opacity:.85;letter-spacing:0;}';
-  document.head.appendChild(st);
-  const upd = () => { const b = document.getElementById('btnPiLoginSplash'); if (b) b.setAttribute('data-note', _loginNoteText()); };
-  upd(); setInterval(upd, 2000);   // يتبع تغيّر اللغة أثناء اللعب
-})();
-
 // ينشئ العناصر الناقصة بنفسه حتى لو كان index.html نسخة قديمة
 function _ensureLoginUI() {
   const splash = document.getElementById('splash');
@@ -819,84 +777,95 @@ function _updatePiUI() {
     else badge.style.display = 'none';
   }
   if (btn) btn.style.display = GS.piUser ? 'none' : 'block';
+  const start = document.getElementById('btnPiLoginStart');
+  if (start) start.hidden = !(_inPiSandbox() || /PiBrowser/i.test(navigator.userAgent)) || !!GS.piUser;
 }
 
-function _piMsg(text) {
-  const el = document.getElementById('piLoginMsg');
-  const onLoginScreen = document.getElementById('piLogin')?.classList.contains('active');
-  if (el && onLoginScreen) { el.textContent = text; el.style.display = text ? 'block' : 'none'; }
-  else if (text) alert(text);
-}
-
-function _addModeButton() {
-  const box = document.getElementById('piLoginMsg');
-  if (!box) return;
-  const old = document.getElementById('piModeBtn');
-  if (old) old.remove();
-  const toSandbox = !_inPiSandbox();
-  const b = document.createElement('button');
-  b.id = 'piModeBtn';
-  b.textContent = toSandbox ? 'Retry in Sandbox mode' : 'Retry in normal mode';
-  b.style.cssText = 'display:block;margin:10px auto 0;padding:7px 14px;border:1px solid #fff;border-radius:16px;background:transparent;color:#fff;font-size:11px;cursor:pointer;';
-  b.onclick = () => { location.href = location.pathname + '?sandbox=' + (toSandbox ? '1' : '0'); };
-  box.appendChild(b);
+function _piMsg(key, pending = false) {
+  const screen = ['piLogin', 'splash'].find(id => document.getElementById(id)?.classList.contains('active'));
+  const messages = ['piLoginMsg', 'piSplashMsg'];
+  messages.forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const visible = !!key && id === (screen === 'piLogin' ? 'piLoginMsg' : screen === 'splash' ? 'piSplashMsg' : '');
+    el.textContent = visible ? i18n(key) : '';
+    el.style.display = visible ? 'block' : 'none';
+    el.classList.toggle('pi-pending', visible && pending);
+  });
+  if (key && !pending && !screen) alert(i18n(key));
 }
 
 let _piAuthBusy = false;
 
-// ── تسجيل الدخول بـ Pi ──  (stay=true: لا تغيّر الشاشة الحالية، مثل المتجر)
-async function piAuth(opts) {
-  const stay = !!(opts && opts.stay);
-  if (_piAuthBusy) return false;
-  _piAuthBusy = true;
-  _piMsg('');
-  const btns = document.querySelectorAll('.pi-btn, #btnPiLoginSplash');
-  btns.forEach(b => { b.disabled = true; b.style.opacity = '0.6'; });
-  try {
-    await _loadPiSdk();
-    if (typeof Pi === 'undefined') {
-      _piMsg('Pi SDK is not available. Please open the game inside Pi Browser and check your internet connection.');
-      return false;
-    }
-    if (!_initPi()) {
-      _piMsg('Pi.init failed: ' + (_piInitError || 'unknown error'));
-      return false;
-    }
+function _authenticatePi() {
+  // Call the bridge immediately when it is ready, in the button's activation.
+  const request = Pi.authenticate(['username', 'payments'], onIncompletePaymentFound);
+  let timer;
+  return Promise.race([
+    request,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Object.assign(new Error('Pi authorization timed out'), { code: 'PIO_AUTH_TIMEOUT' })), 90000);
+    })
+  ]).finally(() => clearTimeout(timer));
+}
 
-    // مهلة 40 ثانية حتى لا يبقى الزر معلّقاً
-    const attempt = () => Promise.race([
-      Pi.authenticate(['username', 'payments'], onIncompletePaymentFound),
-      new Promise((_, rej) => setTimeout(() => rej(new Error('Login timed out. Please try again.')), 40000))
-    ]);
-    let auth;
-    try {
-      auth = await attempt();
-    } catch (err) {
-      // "SDK was not initialized": نعيد التهيئة مرة واحدة ثم نحاول من جديد
-      if (/not initialized/i.test((err && err.message) || '')) {
-        if (!_initPi(true)) throw new Error('Pi.init failed: ' + (_piInitError || 'unknown error'));
-        auth = await attempt();
-      } else {
-        throw err;
+// stay=true: authenticate without leaving the splash or the shop.
+async function piAuth(opts) {
+  const stay = !!opts?.stay;
+  if (_piAuthBusy) return false;
+  if (GS.piUser && _piAccessToken) {
+    if (!stay) enterGame();
+    return true;
+  }
+  _piAuthBusy = true;
+  const btns = Array.from(document.querySelectorAll('#btnPiLoginStart, #btnPiLoginSplash'));
+  btns.forEach(b => { b.disabled = true; b.setAttribute('aria-busy', 'true'); });
+  try {
+    _piMsg('piAuthWaiting', true);
+    if (!_initPi()) {
+      const wasLoading = !!_piSdkPromise;
+      let ready = await _loadPiSdk();
+      // A startup fetch may have failed just as the player tapped. Recover the
+      // download once in the same action, not by opening a second auth prompt.
+      if (!ready && wasLoading && typeof Pi === 'undefined') ready = await _loadPiSdk();
+      if (!ready && !_initPi()) {
+        throw Object.assign(new Error('Pi SDK unavailable'), { code: 'PIO_SDK_UNAVAILABLE' });
       }
     }
+    let auth;
+    try {
+      auth = await _authenticatePi();
+    } catch (err) {
+      // Retry only a bridge explicitly reporting it was never initialized.
+      if (!/not (?:yet )?initialized|must (?:first )?initialize/i.test(err?.message || '') || !_initPi(true)) throw err;
+      auth = await _authenticatePi();
+    }
 
+    if (typeof auth?.accessToken !== 'string' || !auth.accessToken || !auth?.user?.uid) {
+      throw Object.assign(new Error('Pi returned no valid session'), { code: 'PIO_AUTH_EMPTY' });
+    }
     _piAccessToken = auth.accessToken;
     GS.piUser = auth.user;
+    _updatePiUI();
+    _piMsg('piAuthSync', true);
     loadLocal();
     await cloudLoad();
-    _updatePiUI();
-    if (!stay) { showScreen('splash'); setSplashBG(); }
+    _piMsg('');
+    if (!stay) enterGame();
     return true;
   } catch(e) {
-    console.error('[Pi] Auth failed:', e);
-    const detail = (e && (e.message || e.toString())) || 'unknown error';
-    _piMsg('Pi login failed: ' + detail + '\n(sandbox=' + _inPiSandbox() + ')');
-    if (document.getElementById('piLogin')?.classList.contains('active')) _addModeButton();
-    return false;       // لا ندخل كضيف تلقائياً — اللاعب يقرر
+    const detail = e?.message || (typeof e === 'string' ? e : '');
+    let notice = 'piAuthFailed';
+    if (e?.code === 'PIO_SDK_UNAVAILABLE') notice = 'piSdkUnavailable';
+    else if (e?.code === 'PIO_AUTH_TIMEOUT') notice = 'piAuthTimeout';
+    else if (/cancel(?:led|ed)?|dismiss(?:ed)?|user (?:denied|reject(?:ed)?)/i.test(detail)) notice = 'piAuthCancelled';
+    else if (/domain|origin|outside (?:of )?pi browser|only (?:in|inside) pi browser/i.test(detail)) notice = 'piAuthDomain';
+    console.warn('[Pi] Sign-in did not complete:', notice);
+    _piMsg(notice);
+    return false;
   } finally {
     _piAuthBusy = false;
-    btns.forEach(b => { b.disabled = false; b.style.opacity = ''; });
+    btns.forEach(b => { b.disabled = false; b.removeAttribute('aria-busy'); });
   }
 }
 
@@ -1400,6 +1369,18 @@ function setupOpenStars(ld) {
   ld.secrets = stars.map(s => ({ kind: 'open', c: s.c, r: s.r, w: 1, h: 1, starC: s.c, starR: s.r, coins: [] }));
 }
 
+const ENEMY_WORLD_SKINS = Object.freeze({
+  nature:    {snail:['snail1','woodland-snail'], tuca:['tuca1','canopy-tuca'], bat:['bat1','leaf-bat'],   spikebee:['spikebee4','orchard-bee']},
+  graveyard: {snail:['snail2','crypt-snail'],    tuca:['tuca1','dusk-tuca','saturate(.68) hue-rotate(153deg)'], bat:['bat2','grave-bat'], spikebee:['spikebee1','grave-bee']},
+  winter:    {snail:['snail2','ice-snail','saturate(.78) hue-rotate(189deg) brightness(1.27)'], tuca:['tuca2','frost-tuca'], bat:['bat3','sleet-bat'], spikebee:['spikebee2','frost-bee']},
+  desert:    {snail:['snail3','clay-snail'],     tuca:['tuca3','dune-tuca'],   bat:['bat1','amber-bat','saturate(.82) hue-rotate(286deg) brightness(1.13)'], spikebee:['spikebee3','dune-bee']}
+});
+
+function getWorldEnemySkin(theme, type) {
+  const family = type.match(/^(snail|tuca|bat|spikebee)/)?.[1];
+  return ENEMY_WORLD_SKINS[theme]?.[family] || [type,type];
+}
+
 function buildWorld(ld) {
   setupOpenStars(ld);
   const { cells, gndRow, cols, rows, breakables, decos, enemies: enDefs, ammos, goal } = ld;
@@ -1479,6 +1460,7 @@ function buildWorld(ld) {
     const field = fieldFoes.get(e);
     if (field) { enemies.push(makeFieldFoe(field, ld)); continue; }
     const sprData = getSpriteData(e.type);
+    const [skin, rosterId, tint] = getWorldEnemySkin(ld.theme, e.type);
     const canFly = sprData.fly;
     const actualFly = e.fly && canFly;
     enemies.push({
@@ -1487,6 +1469,7 @@ function buildWorld(ld) {
       vy: 0,
       w: sprData.w, h: sprData.h,
       type: e.type,
+      skin, rosterId, tint,
       fly: actualFly,
       dir: e.dir || 1,
       dead: false,
@@ -1654,6 +1637,9 @@ function loop(ts) {
 
 function update(dt) {
   updMovers(dt);
+  // Saved just for this frame: never included in the save or read by Pi services.
+  player.combatPrevX = player.x;
+  player.combatPrevY = player.y;
   updPlayer(dt);
   updEnemies(dt);
   updBullets(dt);
@@ -1975,30 +1961,51 @@ function checkPickups() {
     }
   }
 
-  // Enemy collision
-  if (!player.inv) {
-    for (const e of enemies) {
-      if (e.dead) continue;
-      if (!overlaps(player, e, 8)) continue;
-      // Jump on top of enemy
-      if (player.vy > 0 && player.y + player.h < e.y + e.h * 0.6) {
-        e.dead = true;
-        player._combo = (player._combo || 0) + 1;
-        const pts = 100 * Math.min(player._combo, 5);
-        lvScore += pts;
-        addPopup(e.x + e.w / 2, e.y, '+' + pts + (player._combo > 1 ? '  x' + player._combo : ''), player._combo > 1 ? '#FF9800' : '#FFFFFF');
-        if (player._combo >= 2) SFX.synth('combo', player._combo);
-        SFX.play('stomp');
-        SFX.play('enemy_die', 0.6);
-        playEnemyDeathSound(e.type);
-        player.vy = JSPD * 0.6;
-        spawnBreakParticles(e.x + e.w/2, e.y + e.h/2, LEVELS[GS.curLevel].theme);
-        updHUD();
-      } else {
-        hurtPlayer();
-      }
-    }
+  checkEnemyContacts();
+}
+
+// Detect crossing the top between frames, not merely overlapping after the fall.
+// Relative vertical movement handles a rising foe without breaking a valid stomp.
+function enemyStompTime(p, e) {
+  const x0 = p.combatPrevX ?? p.x, y0 = p.combatPrevY ?? p.y;
+  if (p.y - y0 <= 0.15) return null;
+  const ex0 = e.combatPrevX ?? e.x, ey0 = e.combatPrevY ?? e.y;
+  const cap = Math.min(7, e.h * 0.12);
+  const d0 = y0 + p.h - (ey0 + cap);
+  const d1 = p.y + p.h - (e.y + cap);
+  if (d0 > 7 || d1 < 0 || d1 <= d0) return null;
+  const t = Math.max(0, Math.min(1, -d0 / (d1 - d0)));
+  const px = x0 + (p.x - x0) * t, ex = ex0 + (e.x - ex0) * t;
+  const feetLeft = px + Math.min(12, p.w * 0.17), feetRight = px + p.w - Math.min(12, p.w * 0.17);
+  return Math.min(feetRight, ex + e.w - 3) - Math.max(feetLeft, ex + 3) >= 5 ? t : null;
+}
+
+function checkEnemyContacts() {
+  if (player.dead) return;
+  let stomp = null, first = Infinity, sideHit = false;
+  for (const e of enemies) {
+    if (e.dead) continue;
+    const t = enemyStompTime(player, e);
+    if (t !== null && t < first) { stomp = e; first = t; }
+    else if (!player.inv && overlaps(player, e, 8)) sideHit = true;
   }
+  if (!stomp) { if (sideHit) hurtPlayer(); return; }
+  const e = stomp;
+  e.dead = true;
+  player.y = Math.min(player.y,e.y - player.h + 3);
+  player.onGnd = false;
+  player._ride = null;
+  player._combo = (player._combo || 0) + 1;
+  const pts = 100 * Math.min(player._combo, 5);
+  lvScore += pts;
+  addPopup(e.x + e.w / 2, e.y, '+' + pts + (player._combo > 1 ? '  x' + player._combo : ''), player._combo > 1 ? '#FF9800' : '#FFFFFF');
+  if (player._combo >= 2) SFX.synth('combo', player._combo);
+  SFX.play('stomp');
+  SFX.play('enemy_die', 0.6);
+  playEnemyDeathSound(e.type);
+  player.vy = JSPD * 0.6;
+  spawnBreakParticles(e.x + e.w/2, e.y + e.h/2, LEVELS[GS.curLevel].theme);
+  updHUD();
 }
 
 function hurtPlayer() {
@@ -2325,6 +2332,8 @@ function drawFieldFoe(e) {
 function updEnemies(dt) {
   for (const e of enemies) {
     if (e.dead) continue;
+    e.combatPrevX = e.x;
+    e.combatPrevY = e.y;
     if (player && Math.abs(e.x - player.x) > 1500) continue;   // بعيد جداً عن اللاعب: لا حاجة لمحاكاته (المراحل أطول الآن)
 
     if (e.spec) { tickFieldFoe(e, dt); continue; }
@@ -2424,56 +2433,81 @@ function getEnemyFrameCount(type) {
   return 10;
 }
 
+// Segment against an expanded rectangle. Returns first impact in [0,1].
+// The 8×6 expansion is the projectile footprint; it is not extra aim range.
+function bulletContact(x0,y0,x1,y1,r,padX=8,padY=6) {
+  let enter=0, exit=1;
+  for (const [a,b,lo,hi] of [[x0,x1,r.x-padX,r.x+r.w+padX],[y0,y1,r.y-padY,r.y+r.h+padY]]) {
+    const d=b-a;
+    if (Math.abs(d)<1e-8) { if (a<lo||a>hi) return null; continue; }
+    const t0=(lo-a)/d, t1=(hi-a)/d;
+    enter=Math.max(enter,Math.min(t0,t1));
+    exit=Math.min(exit,Math.max(t0,t1));
+    if (enter>exit) return null;
+  }
+  return enter;
+}
+
+// At most one mild downward pitch, set at firing time. Fly and ground targets
+// already overlapping the horizontal shot have priority; no homing or new fire rate.
+function shotVerticalSpeed(p,bx,by) {
+  const far=275, dir=p.dir, foot=p.y+p.h;
+  let choice=null;
+  for(const e of enemies) {
+    if(e.dead) continue;
+    const dx=(e.x+e.w/2-bx)*dir;
+    if(dx<8 || dx>far) continue;
+    const hitEdge=Math.max(0,dx-e.w/2);
+    if(by>=e.y-4 && by<=e.y+e.h+4) {
+      if(!choice || hitEdge<choice.edge) choice={edge:hitEdge,vy:0};
+      continue;
+    }
+    if(!p.onGnd || e.fly || !e.onGnd || Math.abs(foot-e.y-e.h)>15 || by>e.y || e.y-by>36) continue;
+    const targetY=e.y+Math.min(15,e.h*0.26);
+    const straightX=bx+dx*dir;
+    if(solidTiles.some(t=>t.type===T.GND && !t.isBreakable && bulletContact(bx,by,straightX,targetY,t,0,0)!==null)) continue;
+    if(!choice || hitEdge<choice.edge) choice={edge:hitEdge,vy:Math.min(9,(targetY-by)*10/dx)};
+  }
+  return choice?.vy ?? 0;
+}
+
 // ── BULLET UPDATE ──
 function updBullets(dt) {
   for (let i = bullets.length - 1; i >= 0; i--) {
-    const b = bullets[i];
-    b.x += b.vx * dt;
-    b.life -= dt;
-    if (b.life <= 0) { bullets.splice(i, 1); continue; }
+    const b=bullets[i], x0=b.x, y0=b.y;
+    b.x+=b.vx*dt; b.y+=(b.vy||0)*dt;
+    b.life-=dt;
+    if (b.life<=0) { bullets.splice(i,1); continue; }
 
-    // Bullet rectangle for collision (small hitbox)
-    const br = { x: b.x - 8, y: b.y - 5, w: 16, h: 10 };
-
-    let hit = false;
-    // الطلقة تمرّ فوق الأرض والمنصات؛ تتوقف فقط عند الكتل القابلة للكسر
-    for (let ti = solidTiles.length - 1; ti >= 0; ti--) {
-      const t = solidTiles[ti];
-      if (t.isBreakable && overlaps(br, t)) {
-        breakBlock(t);
-        hit = true;
-        break;
-      }
+    let impact=null, first=Infinity, block=false;
+    // Solid terrain and platforms still work exactly as before. Breakable
+    // blocks absorb a shot only when actually reached before another target.
+    for (const t of solidTiles) {
+      if (!t.isBreakable) continue;
+      const hit=bulletContact(x0,y0,b.x,b.y,t);
+      if (hit!==null && hit<first) { impact=t; first=hit; block=true; }
     }
-    if (hit) { bullets.splice(i, 1); continue; }
-
-    // Enemy collision
     for (const e of enemies) {
-      if (e.dead) continue;
-      const er = { x: e.x + 4, y: e.y + 4, w: e.w - 8, h: e.h - 8 };
-      if (overlaps(br, er)) {
-        e.dead = true;
-        lvScore += 100;
-        SFX.play('hit');
-        playEnemyDeathSound(e.type);
-        spawnBreakParticles(e.x + e.w/2, e.y + e.h/2, LEVELS[GS.curLevel].theme);
-        bullets.splice(i, 1);
-        updHUD();
-        hit = true; break;
-      }
+      if(e.dead) continue;
+      const dx=e.x-(e.combatPrevX??e.x), dy=e.y-(e.combatPrevY??e.y);
+      const box={x:e.x+3,y:e.y+2,w:e.w-6,h:e.h-4};
+      const hit=bulletContact(x0+dx,y0+dy,b.x,b.y,box);
+      if(hit!==null && hit<first) { impact=e; first=hit; block=false; }
     }
-    if (hit) continue;
+    if(impact) {
+      bullets.splice(i,1);
+      if(block) { breakBlock(impact); continue; }
+      impact.dead=true; lvScore+=100;
+      SFX.play('hit');
+      playEnemyDeathSound(impact.type);
+      spawnBreakParticles(impact.x+impact.w/2,impact.y+impact.h/2,LEVELS[GS.curLevel].theme);
+      updHUD();
+      continue;
+    }
 
-    // Small particle trail
-    if (Math.random() > 0.5) {
-      particles.push({
-        x: b.x, y: b.y,
-        vx: -b.vx * 0.05 + (Math.random()-0.5),
-        vy: (Math.random()-0.5),
-        size: 2 + Math.random() * 2,
-        color: '#FF6600',
-        life: 6, maxLife: 6,
-      });
+    if(Math.random()>0.5) {
+      particles.push({x:b.x,y:b.y,vx:-b.vx*0.05+(Math.random()-0.5),vy:-(b.vy||0)*0.06+(Math.random()-0.5),
+        size:2+Math.random()*2,color:'#FF6600',life:6,maxLife:6});
     }
   }
 }
@@ -2713,6 +2747,24 @@ function _drawTileScaled(img, t, scale) {
   ctx.drawImage(img, t.x - (dw - t.w) / 2, t.y, dw, dh);   // مركّزة أفقياً ومثبّتة من الأعلى
 }
 
+const CRUMBLE_CHIPS = { nature:'#c99963', graveyard:'#bba0cc', winter:'#b5e5e8', desert:'#e2a164' };
+function drawCrumbleArt(img, t, theme) {
+  const elapsed = t.crumbling ? Math.max(0, Math.min(1, 1 - t.crumbleT / 60)) : 0;
+  const tremor = elapsed ? Math.sin(elapsed * 42) * 1.15 * (1 - elapsed) : 0;
+  ctx.drawImage(img, t.x + tremor, t.y, t.w, t.h);
+  if (elapsed <= 0 || elapsed >= 1) return;
+  ctx.save();
+  ctx.globalAlpha = Math.sin(elapsed * Math.PI) * 0.72 * (1 - elapsed);
+  ctx.fillStyle = CRUMBLE_CHIPS[theme] || CRUMBLE_CHIPS.nature;
+  for (let i = 0; i < 3; i++) {
+    const dx = (i - 1) * (t.w * .24 + 5 * elapsed);
+    const dy = (8 + i * 6) * elapsed * elapsed;
+    const size = i === 1 ? 2.6 : 1.65;
+    ctx.fillRect(t.x + t.w / 2 + dx, t.y + t.h * .78 + dy, size, size * .75);
+  }
+  ctx.restore();
+}
+
 function drawTiles() {
   const theme = LEVELS[GS.curLevel]?.theme || 'nature';
   const tImgs = TILE_IMGS[theme] || {};
@@ -2730,9 +2782,12 @@ function drawTiles() {
       ctx.globalAlpha = alpha;
     }
 
-    if (t.crumble) {                                   // البلاطة التي تختفي: صورة واحدة لكل عالم crumble_<world>.png
-      const cImg = PROPS['crumble_' + theme + '.png'];
-      if (imgOK(cImg)) { ctx.drawImage(cImg, t.x, t.y, t.w, t.h); ctx.globalAlpha = 1; continue; }
+    if (t.crumble) {                                   // البلاطة التي تختفي: صورة واحدة لكل عالم crumble_<world>_v2.png
+      const cImg = PROPS['crumble_' + theme + '_v2.png'];
+      if (imgOK(cImg)) {
+        drawCrumbleArt(cImg, t, theme);
+        ctx.globalAlpha = 1; continue;
+      }
     }
     if (t.isBreakable) {
       const bkImg = tImgs[TV.breakable] || tImgs['bone1'] || tImgs[16];
@@ -3094,7 +3149,8 @@ function drawEnemies() {
 
     if (e.spec) { drawFieldFoe(e); continue; }
 
-    const img = SPR[e.type];
+    const skin = e.skin || e.type;
+    const img = SPR[skin];
     if (!imgOK(img)) {
       // Fallback: لون حسب النوع
       const colMap = {
@@ -3103,7 +3159,7 @@ function drawEnemies() {
         spikebee1:'#E53935', spikebee2:'#F44336', spikebee3:'#EF5350', spikebee4:'#FF5252',
         tuca1:'#FF7043', tuca2:'#FF8A65', tuca3:'#FFAB91',
       };
-      ctx.fillStyle = colMap[e.type] || '#EF5350';
+      ctx.fillStyle = colMap[skin] || '#EF5350';
       ctx.beginPath();
       ctx.ellipse(e.x + e.w/2, e.y + e.h/2, e.w/2, e.h/2, 0, 0, Math.PI*2);
       ctx.fill();
@@ -3116,8 +3172,9 @@ function drawEnemies() {
 
     // Calculate sprite sheet frame
     const frameData = getEnemyFrame(e);
-    const dy = _enemyFootPad(e.type, img) * e.h + (e.fly ? 0 : ENEMY_SINK);     // ينزل الرسم ليلامس الأرض
+    const dy = _enemyFootPad(skin, img) * e.h + (e.fly ? 0 : ENEMY_SINK);     // ينزل الرسم ليلامس الأرض
     ctx.save();
+    if (e.tint && 'filter' in ctx) ctx.filter = e.tint;
     if (e.dir < 0) {
       ctx.translate(e.x + e.w, e.y + dy);
       ctx.scale(-1, 1);
@@ -3157,6 +3214,7 @@ function drawBullets() {
     if (imgOK(bImg)) {
       ctx.save();
       ctx.translate(b.x, b.y);
+      ctx.rotate(Math.atan2(b.vy || 0, Math.abs(b.vx)) * (b.vx < 0 ? -1 : 1));
       if (b.vx < 0) ctx.scale(-1, 1);
       // Bullet image drawn centered, 28×14 px
       ctx.drawImage(bImg, -14, -7, 28, 14);
@@ -3165,6 +3223,7 @@ function drawBullets() {
       // Fallback: fiery projectile (orange/red, NOT yellow)
       ctx.save();
       ctx.translate(b.x, b.y);
+      ctx.rotate(Math.atan2(b.vy || 0, Math.abs(b.vx)) * (b.vx < 0 ? -1 : 1));
       // Outer glow
       ctx.fillStyle = 'rgba(255,120,0,0.35)';
       ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI*2); ctx.fill();
@@ -3611,9 +3670,10 @@ function doShoot() {
   // Spawn bullet
   const bx = player.dir > 0 ? player.x + player.w : player.x;
   const by = player.y + player.h * 0.4;
+  const vy = shotVerticalSpeed(player,bx,by);
   bullets.push({
     x: bx, y: by,
-    vx: player.dir * 10,
+    vx: player.dir * 10, vy,
     w: 20, h: 10,
     life: 60
   });
@@ -4024,17 +4084,27 @@ function _initPi(force) {
 }
 
 function _loadPiSdk() {
+  if (typeof Pi !== 'undefined') return Promise.resolve(_initPi());
   if (_piSdkPromise) return _piSdkPromise;
-  _piSdkPromise = new Promise(res => {
-    if (typeof Pi !== 'undefined') { _initPi(); return res(); }
-    const s = document.createElement('script');
-    s.src = 'https://sdk.minepi.com/pi-sdk.js';
-    s.async = true;
-    s.onload  = () => { _initPi(); res(); };
-    s.onerror = () => res();
-    document.head.appendChild(s);
-    setTimeout(res, 8000);            // لا ننتظر أكثر من 8 ثوانٍ
+  const load = new Promise(resolve => {
+    const script = document.createElement('script');
+    script.src = 'https://sdk.minepi.com/pi-sdk.js';
+    script.async = true;
+    let settled = false;
+    const timer = setTimeout(() => finish(false), 12000);
+    function finish(ok) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      script.onload = script.onerror = null;
+      if (!ok) script.remove();
+      resolve(ok);
+    }
+    script.onload = () => finish(_initPi());
+    script.onerror = () => finish(false);
+    document.head.appendChild(script);
   });
+  _piSdkPromise = load.finally(() => { _piSdkPromise = null; });
   return _piSdkPromise;
 }
 
