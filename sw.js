@@ -43,7 +43,7 @@ self.addEventListener('fetch', e => {
 
   e.respondWith(
     caches.open(CACHE).then(cache =>
-      cache.match(req, { ignoreSearch: true }).then(hit => hit || fetch(req).then(res => {
+      cache.match(req, { ignoreSearch: !/\/assets\/tiles\//.test(url.pathname) }).then(hit => hit || fetch(req).then(res => {
         if (res && res.ok) cache.put(req, res.clone());
         return res;
       }))

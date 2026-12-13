@@ -123,12 +123,14 @@ function buildBar(id) {
   L.forEach(function (c, i) {
     var b = document.createElement('button');
     b.textContent = NAMES[i];
+    b.lang = c;
+    b.setAttribute('aria-pressed', String(c === cur));
     b.style.cssText = 'padding:5px 9px;border-radius:14px;font-size:11px;font-weight:700;cursor:pointer;border:1px solid ' +
       (c === cur ? '#FFD700;background:#FFD700;color:#222' : 'rgba(255,255,255,.35);background:rgba(0,0,0,.35);color:#fff');
     b.onclick = function (e) { if (e) e.stopPropagation(); setLang(c); };
     bar.appendChild(b);
   });
-  el.appendChild(bar);
+  (el.querySelector('.boot-langs') || el).appendChild(bar);
 }
 function setLang(c) {
   if (L.indexOf(c) < 0) return;

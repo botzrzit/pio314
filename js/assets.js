@@ -31,6 +31,9 @@ const Assets = (() => {
 
   function fetchImage(src, retries) {
     return (async () => {
+      const path = resolvePath(src);
+      const url = path.startsWith('assets/tiles/') && window.ASSETS_VERSION
+        ? path + '?v=' + encodeURIComponent(window.ASSETS_VERSION) : path;
       for (let tries = 0; tries <= retries; tries++) {
         await slot();
         const img = await new Promise(res => {
@@ -40,12 +43,12 @@ const Assets = (() => {
           const t = setTimeout(() => finish(null), ATTEMPT_TIMEOUT);
           im.onload  = () => finish(im);
           im.onerror = () => finish(null);
-          im.src = resolvePath(src) + (tries ? '?r=' + tries : '');
+          im.src = url + (tries ? (url.includes('?') ? '&' : '?') + 'r=' + tries : '');
         });
         release();
         if (img) {
           try { if (img.decode) await img.decode(); } catch (e) {}
-          log.add(resolvePath(src));
+          log.add(url);
           return img;
         }
         if (tries < retries) await new Promise(r => setTimeout(r, 500 * (tries + 1)));

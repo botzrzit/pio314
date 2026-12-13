@@ -478,9 +478,10 @@ function setupRotation() {
   const sw  = window.innerWidth;   // portrait width  (narrow)
   const sh  = window.innerHeight;  // portrait height (tall)
 
-  // Game runs LANDSCAPE: game width = sh, game height = sw
-  const GW = sh;  // game logical width
-  const GH = sw;  // game logical height
+  // Rotate only when the device viewport is portrait.
+  const rotate = sh > sw;
+  const GW = rotate ? sh : sw;
+  const GH = rotate ? sw : sh;
 
   // Canvas physical pixels = logical × dpr → sharp on any screen
   canvas.width  = Math.round(GW * dpr);
@@ -491,14 +492,14 @@ function setupRotation() {
   // Scale ctx so all draw calls use logical pixels
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  // Rotate the wrapper 90° to fill portrait screen
+  // Use the native layout in landscape and rotate the wrapper in portrait.
   wrapper.style.width        = GW + 'px';
   wrapper.style.height       = GH + 'px';
   wrapper.style.transformOrigin = '0 0';
   // Place wrapper at left=sw then rotate 90deg → fills portrait screen with zero gaps
   wrapper.style.top  = '0px';
-  wrapper.style.left = sw + 'px';
-  wrapper.style.transform = 'rotate(90deg)';
+  wrapper.style.left = (rotate ? sw : 0) + 'px';
+  wrapper.style.transform = rotate ? 'rotate(90deg)' : 'none';
 }
 
 // فتح صفحة التطبيق على X (من متصفح Pi نستخدم متصفح النظام إن توفّر)
@@ -1080,7 +1081,7 @@ function showWorldSelect() {
   SFX._enabled = true; // تفعيل الصوت عند بدء اللعبة
   buildWorldGrid();
   // Set sky background
-  const sky = document.getElementById('worldsSkyBG');
+  const sky = document.getElementById('worldBG');
   if (sky && UI_IMGS.sky_bg) sky.style.backgroundImage = `url(${UI_IMGS.sky_bg.src})`;
   showScreen('worldSelect');
 }
@@ -1097,39 +1098,59 @@ function buildWorldGrid() {
   grid.innerHTML = '';
   for (const w of WORLDS) {
     const unlocked = GS.allWorlds || GS.maxUnlocked >= w.minLevel;
-    const done = GS.worldProgress[w.id] || 0;
-    const card = document.createElement('div');
+    const total = Object.values(LEVELS).filter(lv => lv.world === w.id).length || 25;
+    const done = Math.max(0, Math.min(total, Number(GS.worldProgress[w.id]) || 0));
+    const card = document.createElement('button');
+    card.type = 'button';
     card.className = 'world-card';
+    card.dataset.world = w.id;
+    card.disabled = !unlocked;
+    if (['ar','fa'].includes(document.documentElement.lang)) card.dir = 'rtl';
 
+    const art = document.createElement('span');
+    art.className = 'world-art';
     const img = UI_IMGS[w.img];
-    const imgEl = document.createElement('div');
-    imgEl.style.cssText = `width:80px;height:80px;border-radius:12px;border:3px solid ${unlocked?'rgba(255,215,0,0.6)':'rgba(255,255,255,0.1)'};position:relative;overflow:hidden;background:#222;`;
-    if (imgEl && img) {
-      imgEl.style.backgroundImage = `url(${img.src})`;
-      imgEl.style.backgroundSize = 'cover';
-      imgEl.style.backgroundPosition = 'center';
-    }
+    if (img) art.style.backgroundImage = `url(${img.src})`;
+    const index = document.createElement('span');
+    index.className = 'world-index';
+    index.textContent = String(w.id).padStart(2, '0');
+    index.setAttribute('aria-hidden', 'true');
+    art.appendChild(index);
     if (!unlocked) {
-      const lock = document.createElement('div');
-      lock.style.cssText = 'position:absolute;inset:0;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;font-size:28px;';
-      lock.textContent = '🔒';
-      imgEl.appendChild(lock);
+      const lock = document.createElement('span');
+      lock.className = 'world-lock';
+      lock.setAttribute('aria-hidden', 'true');
+      lock.appendChild(makeAtlasLock());
+      art.appendChild(lock);
     }
 
-    const nameEl = document.createElement('div');
-    nameEl.className = 'world-name';
-    nameEl.textContent = i18n('w' + w.id);
-    const progEl = document.createElement('div');
-    progEl.className = 'world-prog';
-    progEl.textContent = unlocked ? `${done}/10` : '🔒';
-
-    card.appendChild(imgEl);
-    card.appendChild(nameEl);
-    card.appendChild(progEl);
+    const details = document.createElement('span');
+    details.className = 'world-details';
+    const name = document.createElement('span');
+    name.className = 'world-name';
+    name.textContent = i18n('w' + w.id);
+    const progress = document.createElement('bdi');
+    progress.className = 'world-prog';
+    progress.textContent = `${done} / ${total}`;
+    const track = document.createElement('span');
+    track.className = 'world-track';
+    track.setAttribute('aria-hidden', 'true');
+    const fill = document.createElement('i');
+    fill.style.width = (done / total * 100) + '%';
+    track.appendChild(fill);
+    details.append(name, progress, track);
+    card.append(art, details);
 
     if (unlocked) card.onclick = () => showLevelSelect(w.id);
     grid.appendChild(card);
   }
+}
+
+function makeAtlasLock() {
+  const icon = document.createElement('span');
+  icon.className = 'ui-lock';
+  icon.setAttribute('aria-hidden', 'true');
+  return icon;
 }
 
 let selectedWorld = 1;
@@ -1153,6 +1174,7 @@ function buildLevelGrid(wid) {
   const startLv = (wid - 1) * 25 + 1;
   const endLv   = startLv + 24;
 
+  grid.parentElement.scrollTop = 0;
   for (let lv = startLv; lv <= endLv; lv++) {
     const worldUnlocked = GS.allWorlds && lv === startLv;
     const unlocked = worldUnlocked || GS.maxUnlocked >= lv;
@@ -1161,13 +1183,15 @@ function buildLevelGrid(wid) {
     const btn = document.createElement('button');
     btn.className = `lv-btn ${done ? 'done' : unlocked ? 'unlocked' : 'locked'}`;
 
+    btn.type = 'button';
+    btn.disabled = !unlocked;
+    btn.textContent = lv - startLv + 1;
     if (unlocked) {
-      btn.textContent = lv - startLv + 1;
       const _m = (GS.stars || {})[lv] || 0;
       if (_m) { const sp = document.createElement('span'); sp.className = 'lv-st'; sp.textContent = [1, 2, 4].map(b => (_m & b) ? '★' : '☆').join(''); btn.appendChild(sp); }
       btn.onclick = () => startLevel(lv);
     } else {
-      btn.textContent = '🔒';
+      btn.appendChild(makeAtlasLock());
     }
     grid.appendChild(btn);
   }
@@ -2753,7 +2777,11 @@ function drawTiles() {
     } else {
       const ld = LEVELS[GS.curLevel];
       const tileId = getTileVariant(t, ld, TV, tImgs, theme);
-      if (imgOK(tileId.img)) {
+      const materialFill = tImgs[TV.gnd_mid_fill];
+      if (tileId.id === TV.gnd_mid_fill && imgOK(materialFill)) {
+        // Sample the same material in world coordinates instead of stamping a tile-sized copy.
+        _drawNaturalFill(materialFill, t, ld);
+      } else if (imgOK(tileId.img)) {
         _drawTileScaled(tileId.img, t, TILE_SCALE_GND);
       } else {
         drawFallbackTile(t, theme, TV);
@@ -4039,8 +4067,6 @@ function _showLoadReport(failed) {
 }
 
 async function _boot() {
-  const lbg = document.getElementById('loadBG');
-
   ldProgress(5, 'Starting...');
   _loadPiSdk().then(() => { try { _updateBuildInfo(); } catch(e) {} });   // في الخلفية — لا ننتظره
 
@@ -4066,11 +4092,6 @@ async function _boot() {
   ldProgress(97, 'Preparing levels...');
   loadLocal();
 
-  if (lbg && UI_IMGS.splash) {
-    lbg.style.backgroundImage = `url(${UI_IMGS.splash.src})`;
-    lbg.classList.add('show');
-  }
-
   ldProgress(100, 'Ready!');
   await new Promise(r => setTimeout(r, 400));
 
@@ -4085,12 +4106,17 @@ else _boot();
 function ldProgress(p, txt) {
   const bar = document.getElementById('ldBar');
   const el  = document.getElementById('ldTxt');
-  if (bar) bar.style.width = p + '%';
+  if (bar) {
+    bar.style.width = p + '%';
+    bar.parentElement.setAttribute('aria-valuenow', String(Math.round(p)));
+  }
   if (el)  el.textContent = p >= 100 ? i18n('ready') : i18n('loading', { p: Math.round(p) });
 }
 
 // ── PREVENT SCROLL / CONTEXT MENU ──
-document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', e => {
+  if (!e.target.closest('.levels-scroll-wrap, .boot-panel')) e.preventDefault();
+}, { passive: false });
 document.addEventListener('contextmenu', e => e.preventDefault());
 window.addEventListener('resize', () => { if (gameStatus === 'playing') setupRotation(); });
 
