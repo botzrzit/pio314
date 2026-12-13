@@ -2608,13 +2608,19 @@ function updCamera() {
 }
 
 // ── RENDER ──
-const WORLD_DIM = { nature: 0.15, desert: 0.15 };   // نسبة التعتيم لكل عالم (0.15 = 15%)
+const WORLD_DIM = { nature: 0.035, desert: 0.055 };
 
+const worldReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 function render() {
   const W = parseInt(canvas.style.width)  || canvas.width;
   const H = parseInt(canvas.style.height) || canvas.height;
   ctx.clearRect(0, 0, W, H);
-  drawBackground();
+  const stage = LEVELS[GS.curLevel];
+  const theme = stage?.theme;
+  const cave = theme === "winter" ? iceHallBlend(stage, player?.x / TS) : 0;
+  const sceneTime = performance.now() / 1000;
+  const reduce = !!worldReducedMotion?.matches;
+  drawBackground(cave, sceneTime, reduce);
   drawPits();          // رسم الفجوات بإحداثيات الشاشة (خارج translate)
   ctx.save();
   ctx.translate(-camera.x, -camera.y);
@@ -2622,8 +2628,9 @@ function render() {
   drawGroundFlora();
   drawRoomBacks();
   drawTiles();
-  const _dim = WORLD_DIM[LEVELS[GS.curLevel]?.theme] || 0;
+  const _dim = WORLD_DIM[theme] || 0;
   if (_dim) { ctx.fillStyle = 'rgba(0,0,0,' + _dim + ')'; ctx.fillRect(camera.x - 2, camera.y - 2, W + 4, H + 4); }
+  WorldLife.edgeAndAir(ctx, stage, T, camera, W, H, TS, sceneTime, cave, reduce, player);
   drawMovers();
   drawPickups();
   drawEnemies();
@@ -2635,7 +2642,7 @@ function render() {
   ctx.restore();
 }
 
-function drawBackground() {
+function drawBackground(cave = 0, sceneTime = 0, reduce = false) {
   const stage = LEVELS[GS.curLevel];
   const theme = stage?.theme || 'nature';
   const bgImg = UI_IMGS['bg_' + theme];
@@ -2670,10 +2677,12 @@ function drawBackground() {
     }
   }
 
+  WorldLife.background(ctx, theme, W, H, camera.x, sceneTime, cave, reduce);
+
   // Dark ice chambers are visual backdrops only. The original traversable
   // ledges, collision, rewards, stars and enemy placement remain unchanged.
   if (theme==='winter') {
-    const alpha=iceHallBlend(stage,player?.x/TS);
+    const alpha=cave;
     if(alpha>0){
       ctx.save();
       ctx.globalAlpha*=alpha;
